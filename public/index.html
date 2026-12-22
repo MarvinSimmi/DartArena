@@ -1,16 +1,71 @@
 <!doctype html><html lang=de><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>DartArena</title>
 <style>
 *{box-sizing:border-box}body{background:#0b1013;color:#f5faf7;font:15px system-ui;margin:auto;max-width:1080px;padding:20px}header,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{margin-bottom:26px}strong{font:bold italic 25px Arial;letter-spacing:-1px;margin-right:auto}b,em,small{color:#69f49c}small{letter-spacing:2px;font-weight:bold}button,input,select,textarea{font:inherit;border:1px solid #334145;color:inherit;background:#182226;border-radius:10px;padding:11px;max-width:100%}button{cursor:pointer;font-weight:600}button:hover,.on{background:#76f6a8;color:#071810}section,article,dialog{background:#131c20;border:1px solid #283539;border-radius:18px;padding:20px;margin:16px 0;overflow:auto}article{position:relative;background:linear-gradient(110deg,#133a30,#122321);isolation:isolate}article:before{content:'';position:absolute;width:420px;height:420px;right:-95px;top:-129px;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 34px,#66ffaa44 35px 38px),repeating-conic-gradient(#63ffac16 0 9deg,transparent 9deg 18deg);z-index:-1}h1{font-size:clamp(28px,5vw,47px);letter-spacing:-1px;margin:12px 0;overflow-wrap:anywhere}p,label{color:#adc0c1}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{padding:15px 10px;text-align:right;border-bottom:1px solid #283539}th{color:#9eafb4;font-size:13px}td:first-child,th:first-child{text-align:left}dialog{margin:auto;color:inherit;width:700px;max-height:92vh}dialog::backdrop{background:#020706cf}input,textarea,label{display:block;width:100%;margin:7px 0}.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}.cols div{min-width:0}nav{gap:5px}nav button{font-size:14px}a{color:#79ffaf}.row span{flex:1;min-width:130px;overflow-wrap:anywhere}input[type=checkbox]{display:inline;width:auto}button{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+body{--accent:#64ffbc;background:#070d15;min-height:100vh;padding-top:34px}
+body:before{content:'';position:fixed;inset:0;background:linear-gradient(90deg,#060d17f2,#060d17a6),url(arena.webp) center/cover;z-index:-2}
+body.plain:before,body.plain article:before{display:none}
+article{background:#0d1924;overflow:hidden;padding:clamp(20px,4vw,48px);border-color:#ffffff20}
+article:before{width:auto;height:auto;inset:0;border-radius:0;background:linear-gradient(90deg,#071421fa,#071421c4 48%,#07142122),url(arena.webp) center 46%/cover;animation:zoom 15s ease-in-out infinite alternate}
+section,dialog{background:#101b28ed;box-shadow:0 12px 40px #0003;border-color:#ffffff16}
+dialog{background:#0c1622}
+section,article,dialog[open]{animation:rise .35s ease-out}
+b,em,small,strong b{color:var(--accent)}
+h1,h2,h3,strong{font-family:Arial,sans-serif;font-weight:900;letter-spacing:-.04em}
+h1{font-style:italic;max-width:80%;text-shadow:0 3px 20px #0008}
+button,select,input{background:#162535;border-color:#ffffff21;transition:transform .2s,background .2s}
+button:hover,.on{background:var(--accent);box-shadow:0 0 24px #66ffbc15}
+button:hover{transform:translateY(-2px)}
+input[type=checkbox]{accent-color:var(--accent)}
+label select{display:block;width:100%;margin-top:7px}
+header{margin-bottom:20px}nav{gap:8px}nav button{flex:auto}
+progress{width:55%;accent-color:var(--accent);height:7px}
+#extra{flex:1;min-width:120px}
+#flash{position:fixed;top:20%;left:50%;transform:translateX(-50%);background:var(--accent);color:#061720;font:bold italic 30px Arial;padding:24px;border-radius:14px;animation:rise .4s}
+.still *,.still *:before{animation:none!important;transition:none!important}
+@keyframes rise{from{opacity:0;translate:0 14px}to{opacity:1;translate:0}}
+@keyframes zoom{to{transform:scale(1.09)}}
+@media(max-width:600px){body{padding:12px}section,dialog{padding:14px}button,select{font-size:14px}strong{font-size:21px}td,th{padding:12px 7px}.row select{width:100%}input{font-size:16px}}
+@media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
 </style>
 <header><strong><b>◎</b> DART<b>ARENA</b></strong><span id=who></span><button onclick="sessionStorage.clear();location.reload()">Abmelden</button></header>
-<main id=root></main><dialog id=modal></dialog>
+<div hidden id=flash></div><main id=root></main><dialog id=modal></dialog>
 <script type=module>
 function apply(db,q,user){
  const admin=user==='@',check=v=>{if(!v)throw Error('Eingaben, Berechtigung oder Spielstand prüfen.')}
+ if(['delete','archive','rename','player','remove','reset','duplicate'].includes(q.action)){
+ check(admin)
+ let c=db[q.id]
+ if(q.action==='player'||q.action==='remove'){
+ let n=q.name
+ check(typeof n==='string'&&n.trim()===n&&n.length&&n.length<=40&&n!=='@')
+ if(q.action==='player'){
+ if(db.roster.some(x=>x.toLowerCase()===n.toLowerCase()))throw Error('Spieler existiert bereits.')
+ db.roster.push(n)
+ }else{
+ if(db.some(x=>x.players.includes(n)))throw Error('Spieler nimmt an einem Wettbewerb teil.')
+ db.roster=db.roster.filter(x=>x!==n)
+ }
+ return
+ }
+ check(c&&Number.isInteger(q.id)&&q.id>=0)
+ if(q.action==='delete'){check(q.name===c.name);db.splice(q.id,1)}
+ if(q.action==='archive')c.archived=!c.archived
+ if(q.action==='rename'){check(typeof q.name==='string'&&q.name.trim()&&q.name.length<=90);c.name=q.name}
+ if(['duplicate','reset'].includes(q.action)){
+ let copy=structuredClone(c);copy.archived=false
+ copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
+ for(let m of copy.m){delete m.result;delete m.pending;delete m.by}
+ if(q.action==='reset')db[q.id]=copy
+ else{copy.name+=' · Kopie';db.push(copy)}
+ }
+ return
+ }
  if(q.action==='new'){
  const {name,players,mode,game,target,approval}=q
  check(admin&&typeof name==='string'&&name.trim()&&name.length<=90&&Array.isArray(players)&&players.length>=2&&players.length<=64&&new Set(players.map(x=>x.toLowerCase())).size===players.length&&players.every(x=>typeof x==='string'&&x.trim()&&x.length<=40&&x!=='@')&&['Liga','Hin & Rück','K.o.','Gruppen + K.o.'].includes(mode)&&typeof game==='string'&&game.length<=60&&Number.isInteger(target)&&target>=1&&target<=30)
- let c={name,players,mode,game,target,approval:!!approval,m:[]}
+ let c={name,players,mode,game,target,approval:!!approval,m:[],final:q.final||target,win:q.win??3,loss:q.loss??0,boards:q.boards||1,season:String(q.season||'').slice(0,40)}
+ check([c.final,c.win,c.loss,c.boards].every(x=>Number.isInteger(x)&&x>=0&&x<=30)&&c.final>0&&c.win>c.loss&&c.boards>0)
  function league(list,g){
  let a=list.slice();if(a.length%2)a.push(null)
  for(let r=1;r<a.length;r++){
@@ -33,7 +88,7 @@ function apply(db,q,user){
  db.push(c);return
  }
  const c=db[q.id],m=c.m[q.i]
- check(m&&(admin||m.p.includes(user)))
+ check(!c.archived&&m&&(admin||m.p.includes(user)))
  if(q.action==='confirm'){
  check(m.pending&&(admin||m.by!==user))
  m.result=m.pending;delete m.pending
@@ -41,16 +96,17 @@ function apply(db,q,user){
  check(m.pending);delete m.pending;return
  }else{
  check(q.action==='save'&&(admin||(!m.result&&(!m.pending||m.by===user))))
+ const goal=targetFor(c,m)
  let d=q.data
  check(Array.isArray(d)&&d.length===2)
  const int=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max
  d=d.map(({legs,avg,darts,hits,tries,short,scores,fin})=>{
- check(int(legs,c.target)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
+ check(int(legs,goal)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
  for(let [arr,max] of [[short,100],[scores,180],[fin,170]])check(Array.isArray(arr)&&arr.length<=200&&arr.every(x=>int(x,max)&&x>0))
  check(short.length<=legs&&fin.length<=legs)
  return {legs,avg,darts,hits,tries,short,scores,fin}
  })
- check(Math.max(...d.map(x=>x.legs))===c.target&&d[0].legs!==d[1].legs)
+ check(Math.max(...d.map(x=>x.legs))===goal&&d[0].legs!==d[1].legs)
  if(c.approval&&!admin){m.pending=d;m.by=user;return}
  m.result=d;delete m.pending
  }
@@ -85,8 +141,12 @@ function rank(c,g){
  return s
  }).sort((a,b)=>b.w-a.w||(b.a-b.b)-(a.a-a.b)||b.a-a.a||c.players.indexOf(a.name)-c.players.indexOf(b.name))
 }
+
+function targetFor(c,m){
+ return m.g==='KO'&&c.m.filter(x=>x.g==='KO'&&x.r===m.r).length===1?c.final||c.target:c.target
+}
 const $=id=>document.getElementById(id),root=$('root'),modal=$('modal'),local=location.protocol==='file:',esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),list=a=>a.map(esc).join(''),tabs=['Tabelle','Spiele','Statistik','Highlights']
-let db=[],user,v,id=0,tab=0,mine=false
+let roster=[],db=[],user,v,id=0,tab=0,mine=false
 async function api(q){
  let r=await fetch('/api',{method:q?'POST':'GET',headers:{Authorization:'Bearer '+sessionStorage.keyCode},body:JSON.stringify(q)})
  if(!r.headers.get('content-type')?.includes('json'))throw Error('Pages Function /api fehlt')
@@ -96,34 +156,43 @@ async function load(q){
  try{
  if(local){
  user='@'
- if(q){let copy=structuredClone(db);apply(copy,q,user);db=copy}
+ if(q){let copy=structuredClone(db);copy.roster=roster.slice();apply(copy,q,user);db=copy}
  else if(localStorage.dartData)db=JSON.parse(localStorage.dartData)
  else{
  apply(db,{action:'new',name:'Friday Night League',players:['Marvin.Simmi','Chriss','Lea','Jonas','Simon','Nina'],mode:'Liga',game:'501 • Double Out',target:3},user)
  for(let i=0;i<5;i++)apply(db,{action:'save',id:0,i,data:[3,i%3].map((legs,j)=>({legs,avg:72-i-j*9,darts:65,hits:legs,tries:6,short:j?[]:[17],scores:j?[]:[180,177],fin:[]}))},user)
  }
- localStorage.dartData=JSON.stringify(db)
- }else ({db,user,v}=await api(q?{...q,v}:undefined))
- if(q?.action==='new')id=db.length-1
+ roster=[...new Set([...(db.roster||JSON.parse(localStorage.pool||'[]')),...db.flatMap(c=>c.players)])];localStorage.pool=JSON.stringify(roster);localStorage.dartData=JSON.stringify(db)
+ }else ({db,user,v,roster}=await api(q?{...q,v}:undefined))
+ if(['new','duplicate'].includes(q?.action))id=db.length-1
+ if(q?.action==='delete')id=0
  modal.close();render()
+ if(['player','code','remove'].includes(q?.action))people()
+ if(q?.action==='save'&&db[id].m[q.i]?.result){
+ const msg=q.data.some(x=>x.scores.includes(180))?'180!':q.data.some(x=>x.fin.some(n=>n>=100))?'High Finish!':db[id].m.every(m=>m.result)?'Wettbewerb beendet!':''
+ if(msg){$('flash').textContent=msg;$('flash').hidden=false;setTimeout(()=>$('flash').hidden=true,2200)}
+ }
  }catch(e){if(!user)login(e.message);else alert(e.message)}
 }
 function login(msg=''){
- root.innerHTML='<section><small>SPIELERZUGANG</small><h1>Willkommen</h1><p>'+esc(msg)+'</p><form><input type=password required placeholder="Persönlicher Zugangscode"><button class=on>Anmelden</button></form></section>'
+ root.innerHTML='<article><small>DARTARENA 2.0</small><h1>Game on.</h1></article><section><small>SPIELERZUGANG</small><h1>Willkommen</h1><p>'+esc(msg)+'</p><form><input type=password required placeholder="Persönlicher Zugangscode"><button class=on>Anmelden</button></form></section>'
  root.querySelector('form').onsubmit=e=>{e.preventDefault();sessionStorage.keyCode=e.target.elements[0].value;load()}
 }
 function table(head,rows){return '<section><table><tr>'+head.split('|').map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table></section>'}
 function render(){
+ if(!db[id])id=0
  $('who').textContent=local?'Lokale Demo':user==='@'?'Admin':user
  const c=db[id]
- root.innerHTML='<div class=row><select aria-label=Wettbewerb onchange="choose(+this.value)">'+db.map((x,i)=>'<option value='+i+(id===i?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select>'+(user==='@'?'<button class=on onclick="create()">+ Wettbewerb</button>':'')+'</div>'
+ root.innerHTML='<div class=row><select aria-label=Wettbewerb onchange="choose(+this.value)">'+db.map((x,i)=>'<option value='+i+(id===i?' selected':'')+'>'+(x.archived?'Archiv · ':'')+esc(x.name)+'</option>').join('')+'</select>'+(user==='@'?'<button class=on onclick="create()">+ Wettbewerb</button><button onclick="people()">Spieler</button><button onclick="backup()">Datenexport</button>':'')+'</div>'
+ root.innerHTML+='<p><button onclick="pref()">Darstellung</button></p>'
  if(!c){root.innerHTML+='<p>Noch kein Wettbewerb angelegt.</p>';return}
  let stats=rank(c),done=c.m.filter(m=>m.result).length
- root.innerHTML+='<article><small>'+esc(c.mode.toUpperCase())+' &nbsp; / &nbsp; '+c.players.length+' SPIELER</small><h1>'+esc(c.name)+'</h1>'+esc(c.game)+' · First to '+c.target+'<p>'+done+' von '+c.m.length+' angesetzten Spielen abgeschlossen</p></article><nav>'+tabs.map((x,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="go('+i+')">'+x+'</button>').join('')+'</nav>'
+ root.innerHTML+='<article><small>'+esc(c.mode.toUpperCase())+' &nbsp; / &nbsp; '+c.players.length+' SPIELER</small><h1>'+esc(c.name)+'</h1>'+esc(c.season||'')+' · '+esc(c.game)+' · First to '+c.target+'<p>'+done+' von '+c.m.length+' angesetzten Spielen abgeschlossen</p><progress value='+done+' max='+c.m.length+'></progress></article><nav>'+tabs.map((x,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="go('+i+')">'+x+'</button>').join('')+'</nav>'
+ if(user==='@')root.innerHTML+='<details><summary style="cursor:pointer;margin:20px 0">Wettbewerb verwalten</summary><div class=row>'+Object.entries({rename:'Umbenennen',duplicate:'Duplizieren',archive:c.archived?'Reaktivieren':'Archivieren',reset:'Zurücksetzen',delete:'Löschen'}).map(([k,l])=>'<button onclick="manage(\''+k+'\')">'+l+'</button>').join('')+'</div></details>'
  if(tab===0){
  for(let g of new Set(c.m.map(m=>m.g))){
  if(g==='KO'){root.innerHTML+='<h3>K.-o.-Runden</h3>'+matches(c,true);continue}
- root.innerHTML+='<h3>'+(g==='Liga'? 'Ligatabelle':'Gruppe '+g)+'</h3>'+table('Spieler|Sp.|S|N|Legs|Diff.|Pkt.',rank(c,g).map((s,i)=>[(i+1)+'.　'+esc(s.name),s.n,s.w,s.n-s.w,s.a+':'+s.b,s.a-s.b,'<b>'+3*s.w+'</b>']))
+ root.innerHTML+='<h3>'+(g==='Liga'? 'Ligatabelle':'Gruppe '+g)+'</h3>'+table('Spieler|Sp.|S|N|Legs|Diff.|Pkt.',rank(c,g).map((s,i)=>[(i+1)+'.　'+esc(s.name),s.n,s.w,s.n-s.w,s.a+':'+s.b,s.a-s.b,'<b>'+((c.win??3)*s.w+(c.loss??0)*(s.n-s.w))+'</b>']))
  }}
  if(tab===1)root.innerHTML+=(user==='@'?'':'<p><button onclick="filterMine()">'+(mine?'Alle anzeigen':'Nur meine Spiele')+'</button></p>')+matches(c,false)
  if(tab===2)root.innerHTML+=table('Spieler|Sp.|Ø 3 Darts|Darts mit AVG|Checkout',stats.sort((a,b)=>b.sum/(b.d||1)-a.sum/(a.d||1)).map(s=>[esc(s.name),s.n,s.d?(s.sum/s.d).toFixed(2):'–',s.d,s.t?(100*s.h/s.t).toFixed(1)+' %':'–']))+'<p>Gewichtet nach Darts. Spiele ohne AVG oder Dartanzahl bleiben beim Average unberücksichtigt.</p>'
@@ -133,21 +202,68 @@ function matches(c,ko){
  return c.m.map((m,i)=>{
  if(ko?m.g!=='KO':mine&&!m.p.includes(user))return ''
  let d=m.pending||m.result
- return '<section><small>'+m.g+' · RUNDE '+m.r+'</small><div class=row><span>'+m.p.map(esc).join(' vs. ')+'</span><b>'+(d?d.map(x=>x.legs).join(' : '):'Offen')+'</b>'+(m.pending?'Freigabe offen':'')+(user==='@'||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Eintragen')+'</button>':'')+'</div></section>'
+ return '<section><small>'+m.g+' · RUNDE '+m.r+' · BOARD '+(1+i%(c.boards||1))+' · FIRST TO '+targetFor(c,m)+'</small><div class=row><span>'+m.p.map(esc).join(' vs. ')+'</span><b>'+(d?d.map(x=>x.legs).join(' : '):'Offen')+'</b>'+(m.pending?'Freigabe offen':'')+(user==='@'||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Eintragen')+'</button>':'')+'</div></section>'
  }).join('')
 }
 function show(html){modal.innerHTML='<button style="float:right" onclick="modal.close()">×</button>'+html;modal.showModal()}
+window.backup=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({db,roster},null,2)],{type:"application/json"}));a.download="DartArena.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function people(){
+ show('<h2>Spielerverwaltung</h2><form><label>Spielername<input maxlength=40 required id=person></label><button class=on>+ Hinzufügen</button></form>'+roster.map((n,j)=>'<section><b>'+esc(n)+'</b><p>'+db.filter(c=>c.players.includes(n)).length+' Wettbewerbe</p>'+(local?'':'<button onclick="access('+j+')">Code ändern</button> <button onclick="access('+j+',true)">Sperren</button> ')+'<button onclick="removePerson('+j+')">Entfernen</button></section>').join(''))
+ modal.querySelector('form').onsubmit=e=>{e.preventDefault();load({action:'player',name:$('person').value.trim()})}
+}
+function access(j,lock=false){
+ let name=roster[j]
+ if(lock){if(confirm('Zugang für '+name+' sperren?'))load({action:'code',name,code:''});return}
+ show('<h2>'+esc(name)+'</h2><form><label>Neuer Zugangscode<input required type=password autocomplete=new-password id=pass></label><p>Ohne Leerzeichen oder Umlaute. Der bisherige Code wird ungültig.</p><button class=on>Code speichern</button></form>')
+ modal.querySelector('form').onsubmit=e=>{e.preventDefault();load({action:'code',name,code:$('pass').value})}
+}
+function removePerson(j){if(confirm('Spieler und Zugang entfernen?'))load({action:'remove',name:roster[j]})}
+function manage(action){
+ let c=db[id],name=c.name
+ if(action==='rename'){name=prompt('Neuer Name',name);if(!name)return}
+ if(action==='delete'&&prompt('Alle Ergebnisse dauerhaft löschen? Zur Bestätigung den Namen eingeben: '+name)!==name)return
+ if(action==='reset'&&!confirm('Alle Ergebnisse dieses Wettbewerbs löschen und Spielplan zurücksetzen?'))return
+ load({action,id,name})
+}
+function pref(){
+ show('<h2>Darstellung</h2><p>Farben auf diesem Gerät</p>'+['Mint','Eisblau','Gold','Koralle'].map((x,i)=>'<button onclick="theme('+i+')">'+x+'</button>').join(' ')+'<label><input id=motion type=checkbox '+(localStorage.still==='1'?'checked':'')+'> Animationen reduzieren</label><label><input type=checkbox id=plain '+(localStorage.plain==='1'?'checked':'')+'> Bild ausblenden</label>')
+ $('motion').onchange=e=>{localStorage.still=+e.target.checked;theme()}
+ $('plain').onchange=e=>{localStorage.plain=+e.target.checked;theme()}
+}
+function theme(i=Number(localStorage.theme||0)){
+ localStorage.theme=i
+ document.body.style.setProperty('--accent',['#64ffbc','#74caff','#ffd574','#ff9487'][i])
+ document.body.className=(localStorage.still==='1'?'still ':'')+(localStorage.plain==='1'?'plain':'')
+}
 function create(){
- show('<h2>Wettbewerb erstellen</h2><form><label>Name<input required id=title></label><select id=mode><option>Liga</option><option>Hin &amp; Rück</option><option>K.o.</option><option>Gruppen + K.o.</option></select><label>Spielvariante<input id=game value="501 · Double Out" required></label><label>Gewinnlegs<input type=number min=1 max=30 required id=target value=3></label><label>Spielernamen je Zeile, exakt wie im Zugang<textarea required id=players rows=6></textarea></label><p>K.o. mit 2, 4, 8, 16, 32 oder 64 Spielern. Bei zwei Gruppen kommen die besten zwei je Gruppe weiter.</p><label><input id=shuffle type=checkbox> Auslosen</label><label><input id=approval type=checkbox checked> Gegner muss bestätigen</label><button class=on>Spielplan erstellen</button></form>')
+ const select=(key,label,values,def)=>'<label>'+label+'<select id='+key+'>'+values.map(v=>'<option '+(v===def?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'
+ const nums=Array.from({length:30},(_,i)=>i+1)
+ show('<h2>Neuer Wettbewerb</h2><form><label>Name<input required maxlength=90 id=title></label><div class=cols><label>Saison<input id=season maxlength=40></label>'+select('mode','Format',['Liga','Hin & Rück','K.o.','Gruppen + K.o.'])+'</div><h3>Teilnehmer</h3><div id=picks class=cols>'+roster.map(n=>'<label><input type=checkbox> '+esc(n)+'</label>').join('')+'</div><div class=row><input placeholder="Neuer Spieler" id=extra maxlength=40><button type=button id=add>+ Hinzufügen</button></div><p>2–64 Spieler. K.o. mit 2, 4, 8, 16, 32 oder 64. Gruppen ab 4 Spielern, je zwei kommen weiter.</p><label><input id=shuffle type=checkbox> Zufällig auslosen</label><h3>Spielregeln</h3>'+select('game','Disziplin',['101','170','201','301','401','501','601','701','901','1001','Cricket','Cut Throat','Shanghai','Killer','Around the Clock','High Score','Eigene Variante'],'501')+'<input hidden id=custom placeholder="Eigene Spielvariante" maxlength=50><div class=cols id=x01>'+select('start','Beginn',['Straight In','Double In','Master In'])+select('end','Finish',['Double Out','Straight Out','Master Out'])+'</div><div class=cols>'+select('style','Legmodus',['First to','Best of'])+select('target','Legs',nums,3)+select('finals','Finale · Gewinnlegs',['Wie Vorrunde',...nums])+select('boards','Boards',nums)+select('win','Punkte für Sieg',nums,3)+select('loss','Punkte für Niederlage',[0,...nums])+'</div><label><input id=approval type=checkbox checked> Gegner muss bestätigen</label><button class=on>Wettbewerb starten</button></form>')
+ const names=[...roster]
+ $('add').onclick=()=>{
+ let n=$('extra').value.trim()
+ if(!n||names.some(x=>x.toLowerCase()===n.toLowerCase()))return alert('Neuen Namen eingeben')
+ names.push(n);$('picks').insertAdjacentHTML('beforeend','<label><input type=checkbox checked> '+esc(n)+'</label>');$('extra').value=''
+ }
+ $('game').onchange=()=>{$('x01').hidden=isNaN(+$('game').value);$('custom').hidden=$('game').value!=='Eigene Variante'}
+ $('style').onchange=()=>{$('target').innerHTML=nums.map(n=>'<option value='+n+' '+(n===3?'selected':'')+'>'+($('style').value==='Best of'?2*n-1:n)+'</option>').join('')}
  modal.querySelector('form').onsubmit=e=>{
- e.preventDefault();let players=$('players').value.split('\n').map(x=>x.trim()).filter(Boolean)
+ e.preventDefault()
+ let players=names.filter((n,i)=>$('picks').querySelectorAll('input')[i].checked)
  if($('shuffle').checked)for(let i=players.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[players[i],players[j]]=[players[j],players[i]]}
- tab=0;mine=false;load({action:'new',name:$('title').value,game:$('game').value,target:+$('target').value,mode:$('mode').value,players,approval:$('approval').checked})
+ let game=$('game').value
+ if(!isNaN(+game))game+=' · '+$('start').value+' · '+$('end').value
+ else if(game==='Eigene Variante')game=$('custom').value.trim()
+ if(!game||players.length<2)return alert('Spielvariante und mindestens zwei Teilnehmer auswählen.')
+ if(+$('win').value<=+$('loss').value)return alert('Sieg muss mehr Punkte bringen.')
+ tab=0;mine=false;load({action:'new',name:$('title').value,season:$('season').value,game,target:+$('target').value,final:+$('finals').value||+$('target').value,boards:+$('boards').value,win:+$('win').value,loss:+$('loss').value,mode:$('mode').value,players,approval:$('approval').checked})
  }}
+Object.assign(window,{people,access,removePerson,manage,pref,theme})
+theme()
 function edit(i){
- let m=db[id].m[i],d=m.pending||m.result,admin=user==='@',review=m.pending&&m.by!==user,write=admin||(!review&&!m.result)
+ let m=db[id].m[i],d=m.pending||m.result,admin=user==='@',review=!db[id].archived&&m.pending&&m.by!==user,write=!db[id].archived&&(admin||(!review&&!m.result))
  const fields={legs:'Gewonnene Legs',avg:'3-Dart-AVG',darts:'Darts',hits:'Checkouts',tries:'Versuche',short:'Shortlegs',scores:'High Scores',fin:'High Finishes'}
- show('<h2>Ergebnis prüfen</h2>'+(write&&!local?'<details><summary>Scolia importieren</summary><p>Das Bild wird zur Analyse an OpenAI gesendet. Nur mit Einwilligung hochladen. Bitte alle Werte prüfen.</p><input type=file id=image accept="image/jpeg,image/png,image/webp"><button id=scan>Bild senden</button></details>':'')+'<p>Highlights einzeln mit Komma trennen, auch Wiederholungen (180, 180, 174).</p><form><fieldset style="border:none;padding:0" '+(write?'':'disabled')+'><div class=cols>'+m.p.map((p,j)=>'<div><b>'+esc(p)+'</b>'+Object.entries(fields).map(([k,l],n)=>'<label>'+l+'<input id='+k+j+(n<5?' type=number min=0 step='+(n===1?'0.01':'1'):'')+(n===0?' required':'')+' value="'+(d?.[j][k]??'')+'"></label>').join('')+'</div>').join('')+'</div></fieldset>'+(write?'<button class=on>Speichern</button>':'')+'</form>'+(review?'<p><button id=yes>Original bestätigen</button> <button id=no>Ablehnen</button></p>':''))
+ show('<h2>Ergebnis prüfen</h2><p>First to '+targetFor(db[id],m)+' · '+esc(db[id].game)+'</p>'+(write&&!local?'<details><summary>Scolia importieren</summary><p>Das Bild wird zur Analyse an OpenAI gesendet. Nur mit Einwilligung hochladen. Bitte alle Werte prüfen.</p><input type=file id=image accept="image/jpeg,image/png,image/webp"><button id=scan>Bild senden</button></details>':'')+'<p>Highlights einzeln mit Komma trennen, auch Wiederholungen (180, 180, 174).</p><form><fieldset style="border:none;padding:0" '+(write?'':'disabled')+'><div class=cols>'+m.p.map((p,j)=>'<div><b>'+esc(p)+'</b>'+Object.entries(fields).map(([k,l],n)=>'<label>'+l+'<input id='+k+j+(n<5?' type=number min=0 step='+(n===1?'0.01':'1'):'')+(n===0?' required':'')+' value="'+(d?.[j][k]??'')+'"></label>').join('')+'</div>').join('')+'</div></fieldset>'+(write?'<button class=on>Speichern</button>':'')+'</form>'+(review?'<p><button id=yes>Original bestätigen</button> <button id=no>Ablehnen</button></p>':''))
  if(review)for(let [k,action] of [['yes','confirm'],['no','reject']])$(k).onclick=()=>load({action,id,i})
  if($('scan'))$('scan').onclick=()=>{
  let file=$('image').files[0];if(!file||file.size>4000000)return alert('Bild bis 4 MB wählen')
@@ -171,5 +287,5 @@ function edit(i){
  }}
 Object.assign(window,{edit,create,choose:i=>{id=i;render()},go:i=>{tab=i;render()},filterMine:()=>{mine=!mine;render()}})
 if(local||sessionStorage.keyCode)load();else login()
-if(!local)setInterval(async()=>{if(user&&!modal.open)try{let fresh=await api();if(!modal.open&&fresh.v>v){db=fresh.db;v=fresh.v;render()}}catch{}},20000)
+if(!local)setInterval(async()=>{if(user&&!modal.open)try{let fresh=await api();if(!modal.open&&fresh.v>v){db=fresh.db;roster=fresh.roster;v=fresh.v;render()}}catch{}},20000)
 </script></html>

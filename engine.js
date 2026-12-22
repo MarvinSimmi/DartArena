@@ -1,9 +1,38 @@
 export function apply(db,q,user){
  const admin=user==='@',check=v=>{if(!v)throw Error('Eingaben, Berechtigung oder Spielstand prüfen.')}
+ if(['delete','archive','rename','player','remove','reset','duplicate'].includes(q.action)){
+ check(admin)
+ let c=db[q.id]
+ if(q.action==='player'||q.action==='remove'){
+ let n=q.name
+ check(typeof n==='string'&&n.trim()===n&&n.length&&n.length<=40&&n!=='@')
+ if(q.action==='player'){
+ if(db.roster.some(x=>x.toLowerCase()===n.toLowerCase()))throw Error('Spieler existiert bereits.')
+ db.roster.push(n)
+ }else{
+ if(db.some(x=>x.players.includes(n)))throw Error('Spieler nimmt an einem Wettbewerb teil.')
+ db.roster=db.roster.filter(x=>x!==n)
+ }
+ return
+ }
+ check(c&&Number.isInteger(q.id)&&q.id>=0)
+ if(q.action==='delete'){check(q.name===c.name);db.splice(q.id,1)}
+ if(q.action==='archive')c.archived=!c.archived
+ if(q.action==='rename'){check(typeof q.name==='string'&&q.name.trim()&&q.name.length<=90);c.name=q.name}
+ if(['duplicate','reset'].includes(q.action)){
+ let copy=structuredClone(c);copy.archived=false
+ copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
+ for(let m of copy.m){delete m.result;delete m.pending;delete m.by}
+ if(q.action==='reset')db[q.id]=copy
+ else{copy.name+=' · Kopie';db.push(copy)}
+ }
+ return
+ }
  if(q.action==='new'){
  const {name,players,mode,game,target,approval}=q
  check(admin&&typeof name==='string'&&name.trim()&&name.length<=90&&Array.isArray(players)&&players.length>=2&&players.length<=64&&new Set(players.map(x=>x.toLowerCase())).size===players.length&&players.every(x=>typeof x==='string'&&x.trim()&&x.length<=40&&x!=='@')&&['Liga','Hin & Rück','K.o.','Gruppen + K.o.'].includes(mode)&&typeof game==='string'&&game.length<=60&&Number.isInteger(target)&&target>=1&&target<=30)
- let c={name,players,mode,game,target,approval:!!approval,m:[]}
+ let c={name,players,mode,game,target,approval:!!approval,m:[],final:q.final||target,win:q.win??3,loss:q.loss??0,boards:q.boards||1,season:String(q.season||'').slice(0,40)}
+ check([c.final,c.win,c.loss,c.boards].every(x=>Number.isInteger(x)&&x>=0&&x<=30)&&c.final>0&&c.win>c.loss&&c.boards>0)
  function league(list,g){
  let a=list.slice();if(a.length%2)a.push(null)
  for(let r=1;r<a.length;r++){
@@ -26,7 +55,7 @@ export function apply(db,q,user){
  db.push(c);return
  }
  const c=db[q.id],m=c.m[q.i]
- check(m&&(admin||m.p.includes(user)))
+ check(!c.archived&&m&&(admin||m.p.includes(user)))
  if(q.action==='confirm'){
  check(m.pending&&(admin||m.by!==user))
  m.result=m.pending;delete m.pending
@@ -34,16 +63,17 @@ export function apply(db,q,user){
  check(m.pending);delete m.pending;return
  }else{
  check(q.action==='save'&&(admin||(!m.result&&(!m.pending||m.by===user))))
+ const goal=targetFor(c,m)
  let d=q.data
  check(Array.isArray(d)&&d.length===2)
  const int=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max
  d=d.map(({legs,avg,darts,hits,tries,short,scores,fin})=>{
- check(int(legs,c.target)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
+ check(int(legs,goal)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
  for(let [arr,max] of [[short,100],[scores,180],[fin,170]])check(Array.isArray(arr)&&arr.length<=200&&arr.every(x=>int(x,max)&&x>0))
  check(short.length<=legs&&fin.length<=legs)
  return {legs,avg,darts,hits,tries,short,scores,fin}
  })
- check(Math.max(...d.map(x=>x.legs))===c.target&&d[0].legs!==d[1].legs)
+ check(Math.max(...d.map(x=>x.legs))===goal&&d[0].legs!==d[1].legs)
  if(c.approval&&!admin){m.pending=d;m.by=user;return}
  m.result=d;delete m.pending
  }
@@ -77,4 +107,8 @@ export function rank(c,g){
  }
  return s
  }).sort((a,b)=>b.w-a.w||(b.a-b.b)-(a.a-a.b)||b.a-a.a||c.players.indexOf(a.name)-c.players.indexOf(b.name))
+}
+
+export function targetFor(c,m){
+ return m.g==='KO'&&c.m.filter(x=>x.g==='KO'&&x.r===m.r).length===1?c.final||c.target:c.target
 }

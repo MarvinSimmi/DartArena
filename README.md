@@ -1,4 +1,4 @@
-# DartArena für Cloudflare Pages
+# DartArena 2.0 für Cloudflare Pages
 
 Für einen privaten Dartclub. Zum Ausprobieren public/index.html direkt vom Rechner öffnen. Die lokale Demo speichert ausschließlich im Browser. Online startet die Datenbank leer.
 
@@ -11,7 +11,7 @@ Für einen privaten Dartclub. Zum Ausprobieren public/index.html direkt vom Rech
 
        {"@":"ADMINCODE","Marvin.Simmi":"CODE1","Chriss":"CODE2"}
 
-   Für jeden Zugang einen anderen zufälligen Code aus einem Passwortmanager verwenden (mindestens 20 Zeichen, empfohlen 32). @ ist der Admin. Codes einzeln privat verteilen. Keine echten Codes ins Repository schreiben. Zum Sperren den Eintrag entfernen und neu deployen. Alle angemeldeten Personen sehen alle Wettbewerbe dieses Clubs.
+   Für jeden Zugang einen anderen zufälligen Code aus einem Passwortmanager verwenden (keine feste Mindestlänge, empfohlen 32 Zeichen). @ ist der Admin. Codes einzeln privat verteilen. Keine echten Codes ins Repository schreiben. Zum Sperren den Eintrag entfernen und neu deployen. Alle angemeldeten Personen sehen alle Wettbewerbe dieses Clubs.
 5. Optional OPENAI_API_KEY als Secret setzen. Der Import sendet das Bild an OpenAI, kann Kosten verursachen und ist für alle Spieler verfügbar. Vor Freigabe Kosten und Anfragelimits einrichten. Bilder nur mit Einwilligung senden. Sie werden nicht in D1 archiviert.
 6. Nach Änderungen neu deployen. Mit Admincode anmelden, Wettbewerb erstellen und Namen exakt wie im Secret verwenden. Mit zwei Spielerzugängen in getrennten Browsern Eingabe und Bestätigung prüfen. Keine Produktionsdatenbank an fremde Preview-Branches binden.
 
@@ -19,7 +19,7 @@ Für einen privaten Dartclub. Zum Ausprobieren public/index.html direkt vom Rech
 
 Unter Spiele die Begegnung auswählen. Ergebnisse manuell eintragen oder per Screenshot vorbefüllen, Reihenfolge und Highlights prüfen. Für jeden einzelnen High Score einen Wert eingeben. Die Statistik summiert Wiederholungen. Bei aktivierter Freigabe bestätigt der Gegner oder lehnt ab. Adminänderungen zählen sofort. Andere Geräte fragen alle 20 Sekunden den Stand ab. Bei Konflikten neu laden und erneut eintragen.
 
-Wertung nach Siegen (3 Punkte), Legdifferenz, gewonnenen Legs und zuletzt Startreihenfolge. Kein Remis. Gruppen A und B spielen über Kreuz im Halbfinale. Folgerunden entstehen nach Abschluss der Vorrunde. Bereits begonnene Folgerunden sperren Änderungen. Der AVG gewichtet gerundete Matchwerte mit Dartanzahl. Spielvarianten sind Bezeichnungen, alle Modi verwenden Gewinnlegs.
+Wertung nach Siegen (Punkte einstellbar), Legdifferenz, gewonnenen Legs und zuletzt Startreihenfolge. Kein Remis. Gruppen A und B spielen über Kreuz im Halbfinale. Folgerunden entstehen nach Abschluss der Vorrunde. Bereits begonnene Folgerunden sperren Änderungen. Der AVG gewichtet gerundete Matchwerte mit Dartanzahl. Spielvarianten sind Bezeichnungen, alle Modi verwenden Gewinnlegs.
 
 ## Grenzen dieser Version
 
@@ -27,4 +27,10 @@ Persönliche Codes statt Registrierung. Keine Live-Wurfeingabe, freie Regel-Engi
 
 Tests mit node test.js und node smoke.cjs (simulierte Browseroberfläche). Bei Änderungen an engine.js den eingebetteten Abschnitt in public/index.html bis vor const $ ebenfalls aktualisieren, dabei export entfernen.
 
-Bereit für Cloudflare
+## Aktualisierung von 1.0
+
+Vorhandene Pages-Konfiguration mit public, DB und ACCOUNTS beibehalten. Die API initialisiert fehlende Tabellen selbst. Der Eintrag 1 bleibt für Wettbewerbe reserviert, 2 enthält Spieler und Zugangsdaten. Vor einer produktiven Aktualisierung D1 sichern. Das Browser-Backup enthält ausschließlich Wettbewerbe und Spielernamen.
+
+Admin über @ anmelden. Unter Spieler Teilnehmer anlegen, Code vergeben oder sperren. Gesperrte Spieler bleiben in bisherigen Wettbewerben. Ein direkt im Turnier angelegter Spieler erhält erst über die Spielerverwaltung einen Zugang. Codes werden an den Admin-Code gebunden, außer wenn ACCOUNTS_ADMIN_SECRET vorab als separates stabiles Secret gesetzt wurde. Ein Wechsel dieses Schlüssels erfordert die Neuvergabe der in der App erstellten Codes. Der ursprüngliche Admin bleibt über Cloudflare verwaltet. Kein integrierter Brute-Force-Schutz. Lange zufällige Codes verwenden.
+
+Die Boardnummern sind zyklische Vorschläge. Finale und Vorrunde können unterschiedliche Gewinnlegzahlen haben. Best of 5 entspricht First to 3. In der lokalen Demo gibt es keine Zugänge oder Bildanalyse. Zusätzlicher Test mit Node 24 über node verify.js.
