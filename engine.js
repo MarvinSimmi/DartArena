@@ -21,12 +21,17 @@ export function apply(db,q,user){
  if(q.action==='rename'){check(typeof q.name==='string'&&q.name.trim()&&q.name.length<=90);c.name=q.name}
  if(['duplicate','reset'].includes(q.action)){
  let copy=structuredClone(c);copy.archived=false
- if(copy.version===3){copy.m=[];schedule(copy);advance(copy)}else copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
+ if(copy.version===3&&!isLeague(copy)){copy.m=[];schedule(copy);advance(copy)}else copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
  for(let m of copy.m){delete m.result;delete m.pending;delete m.by}
  if(q.action==='reset')db[q.id]=copy
  else{copy.name+=' · Kopie';db.push(copy)}
  }
  return
+ }
+ if(q.action==='day'){
+ const c=db[q.id]
+ check(admin&&c&&!c.archived&&isLeague(c))
+ configureDay(c,q);return
  }
  if(q.action==='rules'){
  const c=db[q.id]
@@ -34,11 +39,13 @@ export function apply(db,q,user){
  const next={...c,mode:'Liga',m:[]}
  rules(next,q)
  schedule(next)
+ for(let i=0;i<next.m.length;i++)if(c.m[i]?.custom)next.m[i].custom=c.m[i].custom
+ if(next.days)next.days=Object.fromEntries(Object.entries(next.days).filter(([r])=>next.m.some(x=>x.r===+r)))
  for(const x of c.m.filter(x=>x.result||x.pending)){
  const y=next.m.find(y=>y.r===x.r&&y.p.every((name,i)=>name===x.p[i]))
  if(!y)throw Error('Diese Verkürzung würde Ergebnisse entfernen.')
  const [a,b]=x.result||x.pending
- if(!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
+ if(!a.line&&!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
  Object.assign(y,x)
  }
  db[q.id]=next;return
@@ -61,17 +68,19 @@ export function apply(db,q,user){
  check(m.pending);delete m.pending;return
  }else{
  check(q.action==='save'&&(admin||(!m.result&&(!m.pending||m.by===user))))
- const goal=targetFor(c,m)
+ const goal=targetFor(c,m),rule=dayRule(c,m)
+ const totals=rule?.sets?setTotals(rule,q.lines):null
  let d=q.data
  check(Array.isArray(d)&&d.length===2)
  const int=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max
- d=d.map(({legs,avg,darts,hits,tries,short,scores,fin})=>{
- check(int(legs,goal)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
+ d=d.map(({legs,avg,darts,hits,tries,short,scores,fin},j)=>{
+ if(totals)legs=totals.legs[j]
+ check(int(legs,totals?231:goal)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
  for(let [arr,max] of [[short,100],[scores,180],[fin,170]])check(Array.isArray(arr)&&arr.length<=200&&arr.every(x=>int(x,max)&&x>0))
  check(short.length<=legs&&fin.length<=legs)
- return {legs,avg,darts,hits,tries,short,scores,fin}
+ return {legs,avg,darts,hits,tries,short,scores,fin,...(totals?{sets:totals.tally[j],line:q.lines.map(x=>x[j])}:{})}
  })
- if(!validScore(c,m,d[0].legs,d[1].legs))throw Error('Ergebnis passt nicht zum Legmodus.')
+ if(!totals&&!validScore(c,m,d[0].legs,d[1].legs))throw Error('Ergebnis passt nicht zum Legmodus.')
  if(c.approval&&!admin){m.pending=d;m.by=user;return}
  m.result=d;delete m.pending
  }
@@ -94,12 +103,13 @@ export function apply(db,q,user){
 export function rank(c,g){
  const ms=c.m.filter(m=>!g||m.g===g)
  return c.players.filter(name=>ms.some(m=>m.p.includes(name))).map(name=>{
- let s={name,n:0,w:0,u:0,pts:0,a:0,b:0,sum:0,d:0,h:0,t:0,short:[],scores:[],fin:[]}
+ let s={name,n:0,w:0,u:0,sf:0,sa:0,pts:0,a:0,b:0,sum:0,d:0,h:0,t:0,short:[],scores:[],fin:[]}
  for(let m of ms){
  let i=m.p.indexOf(name)
  if(i<0||!m.result)continue
  let x=m.result[i],y=m.result[1-i]
- s.n++;s.u+=+(x.legs===y.legs);s.pts+=x.legs===y.legs?(c.draw??1):x.legs>y.legs?(c.win??3):(c.loss??0);s.w+=+(x.legs>y.legs);s.a+=x.legs;s.b+=y.legs
+ const a=x.sets??x.legs,b=y.sets??y.legs
+ s.sf+=x.sets||0;s.sa+=y.sets||0;s.n++;s.u+=+(a===b);s.pts+=a===b?(c.draw??1):a>b?(c.win??3):(c.loss??0);s.w+=+(a>b);s.a+=x.legs;s.b+=y.legs
  if(x.avg!==null){s.sum+=x.avg*x.darts;s.d+=x.darts}
  s.h+=x.hits;s.t+=x.tries
  for(let k of ['short','scores','fin'])s[k].push(...x[k])
@@ -111,6 +121,8 @@ export function rank(c,g){
 export function isLeague(c){return ['Liga','Hin & Rück'].includes(c.mode)}
 export function drawAt(c){return c.draws?c.target-1:0}
 export function targetFor(c,m){
+ const rule=dayRule(c,m)
+ if(rule?.legs)return (rule.legs+1)/2
  if(m.stage)return m.goal
  return m.g==='KO'&&c.m.filter(x=>x.g==='KO'&&x.r===m.r).length===1?c.final||c.target:c.target
 }
@@ -199,7 +211,7 @@ function advance(c){
 
 function validScore(c,m,a,b){
  const goal=targetFor(c,m)
- if(m.g!=='KO'&&c.draws)return (a===goal-1&&b===a)||(Math.max(a,b)===goal&&Math.min(a,b)<goal-1)
+ if(m.g!=='KO'&&(dayRule(c,m)?.draws??c.draws))return (a===goal-1&&b===a)||(Math.max(a,b)===goal&&Math.min(a,b)<goal-1)
  return Math.max(a,b)===goal&&a!==b
 }
 function rules(c,q){
@@ -219,4 +231,35 @@ function rules(c,q){
  if(c.win<=c.loss)throw Error('Sieg muss mehr als Niederlage zählen.')
  if(groups&&(![2,4,8].includes(c.groups)||![1,2,4].includes(c.qualify)||c.players.length<c.groups*Math.max(2,c.qualify)))throw Error('Zu wenige Teilnehmer für diese Gruppen oder Qualifikationsplätze.')
  if(c.third&&(groups?c.groups*c.qualify:c.players.length)<4)throw Error('Platz 3 benötigt mindestens vier Teilnehmer im K.-o.-Feld.')
+}
+export function dayRule(c,m){
+ return m?.custom||c.days?.[m?.r]?.rule
+}
+function configureDay(c,q){
+ const m=q.i==null?null:c.m[q.i]
+ if(!Number.isInteger(q.r)||!c.m.some(x=>x.r===q.r)||q.i!=null&&(!Number.isInteger(q.i)||m?.r!==q.r))throw Error('Spieltag prüfen.')
+ if(m&&(m.result||m.pending))throw Error('Eingereichte Begegnungen behalten ihren Modus.')
+ const {points,start,out,legs,sets,month}=q
+ const best=n=>Number.isInteger(n)&&n>=3&&n<=21&&n%2===1
+ if(m&&q.clear){delete m.custom;return}
+ if(![170,301,501,701].includes(points)||!['Single','Double','Master'].includes(start)||!['Single','Double','Master'].includes(out)||!best(legs)||!(sets===0||best(sets))||typeof month!=='string'||month&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('Spielregeln oder Monat prüfen.')
+ const rule={points,start,out,legs,sets,draws:!!q.draws}
+ if(m){m.custom=rule;return}
+ c.days??={}
+ for(const x of c.m.filter(x=>x.r===q.r&&!x.custom&&(x.result||x.pending))){
+ x.custom=dayRule(c,x)||{legacy:true,draws:!!c.draws}
+ }
+ c.days[q.r]={month,rule}
+}
+function setTotals(rule,lines){
+ const tally=[0,0],legs=[0,0],target=(rule.sets+1)/2,goal=(rule.legs+1)/2
+ const over=()=>Math.max(...tally)===target||rule.draws&&tally.every(n=>n===target-1)
+ if(!Array.isArray(lines)||lines.length>rule.sets)throw Error('Satzstände prüfen.')
+ for(const pair of lines){
+ if(over()||!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isInteger(n)&&n>=0)||Math.max(...pair)!==goal||pair[0]===pair[1])throw Error('Jeden gespielten Satz bis zum Gewinnleg eintragen. Keine weiteren Sätze nach Spielende.')
+ tally[+(pair[1]>pair[0])]++
+ legs[0]+=pair[0];legs[1]+=pair[1]
+ }
+ if(!over())throw Error('Es fehlen noch Sätze.')
+ return {tally,legs}
 }

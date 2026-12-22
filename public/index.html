@@ -27,7 +27,7 @@ progress{width:55%;accent-color:var(--accent);height:7px}
 @keyframes zoom{to{transform:scale(1.09)}}
 @media(max-width:600px){body{padding:12px}section,dialog{padding:14px}button,select{font-size:14px}strong{font-size:21px}td,th{padding:12px 7px}.row select{width:100%}input{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
-.podium{display:flex;gap:12px;flex-wrap:wrap;background:linear-gradient(115deg,#493814,#101b28)}.podium div{flex:1;min-width:100px}.podium small{color:#ffda8b}.lower{border-left:3px solid #fbac68}.lower small{color:#fbac68} [hidden]{display:none!important}.lanes{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity}.lanes>div{flex:1 0 min(305px,90%);scroll-snap-align:start}.lanes h3{border-bottom:2px solid var(--accent);padding-bottom:10px}.lanes section{padding:14px}.lanes .row span{flex-basis:100%} </style>
+.podium{display:flex;gap:12px;flex-wrap:wrap;background:linear-gradient(115deg,#493814,#101b28)}.podium div{flex:1;min-width:100px}.podium small{color:#ffda8b}.lower{border-left:3px solid #fbac68}.lower small{color:#fbac68} [hidden]{display:none!important}.lanes{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity}.lanes>div{flex:1 0 min(305px,90%);scroll-snap-align:start}.lanes h3{border-bottom:2px solid var(--accent);padding-bottom:10px}.lanes section{padding:14px}.lanes .row span{flex-basis:100%} summary{cursor:pointer;padding:14px 0}.fixture{padding:16px 0;border-top:1px solid #ffffff24}.fixture strong{font:600 16px system-ui;letter-spacing:0}#summary,#tally{color:var(--accent)}[data-set] label{margin:0} dialog select{min-width:0}</style>
 <header><strong><b>◎</b> DART<b>ARENA</b></strong><span id=who></span><button onclick="sessionStorage.clear();location.reload()">Abmelden</button></header>
 <div hidden id=flash></div><main id=root></main><dialog id=modal></dialog>
 <script type=module>
@@ -54,12 +54,17 @@ function apply(db,q,user){
  if(q.action==='rename'){check(typeof q.name==='string'&&q.name.trim()&&q.name.length<=90);c.name=q.name}
  if(['duplicate','reset'].includes(q.action)){
  let copy=structuredClone(c);copy.archived=false
- if(copy.version===3){copy.m=[];schedule(copy);advance(copy)}else copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
+ if(copy.version===3&&!isLeague(copy)){copy.m=[];schedule(copy);advance(copy)}else copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
  for(let m of copy.m){delete m.result;delete m.pending;delete m.by}
  if(q.action==='reset')db[q.id]=copy
  else{copy.name+=' · Kopie';db.push(copy)}
  }
  return
+ }
+ if(q.action==='day'){
+ const c=db[q.id]
+ check(admin&&c&&!c.archived&&isLeague(c))
+ configureDay(c,q);return
  }
  if(q.action==='rules'){
  const c=db[q.id]
@@ -67,11 +72,13 @@ function apply(db,q,user){
  const next={...c,mode:'Liga',m:[]}
  rules(next,q)
  schedule(next)
+ for(let i=0;i<next.m.length;i++)if(c.m[i]?.custom)next.m[i].custom=c.m[i].custom
+ if(next.days)next.days=Object.fromEntries(Object.entries(next.days).filter(([r])=>next.m.some(x=>x.r===+r)))
  for(const x of c.m.filter(x=>x.result||x.pending)){
  const y=next.m.find(y=>y.r===x.r&&y.p.every((name,i)=>name===x.p[i]))
  if(!y)throw Error('Diese Verkürzung würde Ergebnisse entfernen.')
  const [a,b]=x.result||x.pending
- if(!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
+ if(!a.line&&!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
  Object.assign(y,x)
  }
  db[q.id]=next;return
@@ -94,17 +101,19 @@ function apply(db,q,user){
  check(m.pending);delete m.pending;return
  }else{
  check(q.action==='save'&&(admin||(!m.result&&(!m.pending||m.by===user))))
- const goal=targetFor(c,m)
+ const goal=targetFor(c,m),rule=dayRule(c,m)
+ const totals=rule?.sets?setTotals(rule,q.lines):null
  let d=q.data
  check(Array.isArray(d)&&d.length===2)
  const int=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max
- d=d.map(({legs,avg,darts,hits,tries,short,scores,fin})=>{
- check(int(legs,goal)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
+ d=d.map(({legs,avg,darts,hits,tries,short,scores,fin},j)=>{
+ if(totals)legs=totals.legs[j]
+ check(int(legs,totals?231:goal)&&(avg===null||Number.isFinite(avg)&&avg>=0&&avg<=180)&&[darts,hits,tries].every(x=>int(x,100000))&&hits<=tries)
  for(let [arr,max] of [[short,100],[scores,180],[fin,170]])check(Array.isArray(arr)&&arr.length<=200&&arr.every(x=>int(x,max)&&x>0))
  check(short.length<=legs&&fin.length<=legs)
- return {legs,avg,darts,hits,tries,short,scores,fin}
+ return {legs,avg,darts,hits,tries,short,scores,fin,...(totals?{sets:totals.tally[j],line:q.lines.map(x=>x[j])}:{})}
  })
- if(!validScore(c,m,d[0].legs,d[1].legs))throw Error('Ergebnis passt nicht zum Legmodus.')
+ if(!totals&&!validScore(c,m,d[0].legs,d[1].legs))throw Error('Ergebnis passt nicht zum Legmodus.')
  if(c.approval&&!admin){m.pending=d;m.by=user;return}
  m.result=d;delete m.pending
  }
@@ -127,12 +136,13 @@ function apply(db,q,user){
 function rank(c,g){
  const ms=c.m.filter(m=>!g||m.g===g)
  return c.players.filter(name=>ms.some(m=>m.p.includes(name))).map(name=>{
- let s={name,n:0,w:0,u:0,pts:0,a:0,b:0,sum:0,d:0,h:0,t:0,short:[],scores:[],fin:[]}
+ let s={name,n:0,w:0,u:0,sf:0,sa:0,pts:0,a:0,b:0,sum:0,d:0,h:0,t:0,short:[],scores:[],fin:[]}
  for(let m of ms){
  let i=m.p.indexOf(name)
  if(i<0||!m.result)continue
  let x=m.result[i],y=m.result[1-i]
- s.n++;s.u+=+(x.legs===y.legs);s.pts+=x.legs===y.legs?(c.draw??1):x.legs>y.legs?(c.win??3):(c.loss??0);s.w+=+(x.legs>y.legs);s.a+=x.legs;s.b+=y.legs
+ const a=x.sets??x.legs,b=y.sets??y.legs
+ s.sf+=x.sets||0;s.sa+=y.sets||0;s.n++;s.u+=+(a===b);s.pts+=a===b?(c.draw??1):a>b?(c.win??3):(c.loss??0);s.w+=+(a>b);s.a+=x.legs;s.b+=y.legs
  if(x.avg!==null){s.sum+=x.avg*x.darts;s.d+=x.darts}
  s.h+=x.hits;s.t+=x.tries
  for(let k of ['short','scores','fin'])s[k].push(...x[k])
@@ -144,6 +154,8 @@ function rank(c,g){
 function isLeague(c){return ['Liga','Hin & Rück'].includes(c.mode)}
 function drawAt(c){return c.draws?c.target-1:0}
 function targetFor(c,m){
+ const rule=dayRule(c,m)
+ if(rule?.legs)return (rule.legs+1)/2
  if(m.stage)return m.goal
  return m.g==='KO'&&c.m.filter(x=>x.g==='KO'&&x.r===m.r).length===1?c.final||c.target:c.target
 }
@@ -232,7 +244,7 @@ function advance(c){
 
 function validScore(c,m,a,b){
  const goal=targetFor(c,m)
- if(m.g!=='KO'&&c.draws)return (a===goal-1&&b===a)||(Math.max(a,b)===goal&&Math.min(a,b)<goal-1)
+ if(m.g!=='KO'&&(dayRule(c,m)?.draws??c.draws))return (a===goal-1&&b===a)||(Math.max(a,b)===goal&&Math.min(a,b)<goal-1)
  return Math.max(a,b)===goal&&a!==b
 }
 function rules(c,q){
@@ -252,6 +264,37 @@ function rules(c,q){
  if(c.win<=c.loss)throw Error('Sieg muss mehr als Niederlage zählen.')
  if(groups&&(![2,4,8].includes(c.groups)||![1,2,4].includes(c.qualify)||c.players.length<c.groups*Math.max(2,c.qualify)))throw Error('Zu wenige Teilnehmer für diese Gruppen oder Qualifikationsplätze.')
  if(c.third&&(groups?c.groups*c.qualify:c.players.length)<4)throw Error('Platz 3 benötigt mindestens vier Teilnehmer im K.-o.-Feld.')
+}
+function dayRule(c,m){
+ return m?.custom||c.days?.[m?.r]?.rule
+}
+function configureDay(c,q){
+ const m=q.i==null?null:c.m[q.i]
+ if(!Number.isInteger(q.r)||!c.m.some(x=>x.r===q.r)||q.i!=null&&(!Number.isInteger(q.i)||m?.r!==q.r))throw Error('Spieltag prüfen.')
+ if(m&&(m.result||m.pending))throw Error('Eingereichte Begegnungen behalten ihren Modus.')
+ const {points,start,out,legs,sets,month}=q
+ const best=n=>Number.isInteger(n)&&n>=3&&n<=21&&n%2===1
+ if(m&&q.clear){delete m.custom;return}
+ if(![170,301,501,701].includes(points)||!['Single','Double','Master'].includes(start)||!['Single','Double','Master'].includes(out)||!best(legs)||!(sets===0||best(sets))||typeof month!=='string'||month&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('Spielregeln oder Monat prüfen.')
+ const rule={points,start,out,legs,sets,draws:!!q.draws}
+ if(m){m.custom=rule;return}
+ c.days??={}
+ for(const x of c.m.filter(x=>x.r===q.r&&!x.custom&&(x.result||x.pending))){
+ x.custom=dayRule(c,x)||{legacy:true,draws:!!c.draws}
+ }
+ c.days[q.r]={month,rule}
+}
+function setTotals(rule,lines){
+ const tally=[0,0],legs=[0,0],target=(rule.sets+1)/2,goal=(rule.legs+1)/2
+ const over=()=>Math.max(...tally)===target||rule.draws&&tally.every(n=>n===target-1)
+ if(!Array.isArray(lines)||lines.length>rule.sets)throw Error('Satzstände prüfen.')
+ for(const pair of lines){
+ if(over()||!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isInteger(n)&&n>=0)||Math.max(...pair)!==goal||pair[0]===pair[1])throw Error('Jeden gespielten Satz bis zum Gewinnleg eintragen. Keine weiteren Sätze nach Spielende.')
+ tally[+(pair[1]>pair[0])]++
+ legs[0]+=pair[0];legs[1]+=pair[1]
+ }
+ if(!over())throw Error('Es fehlen noch Sätze.')
+ return {tally,legs}
 }
 const $=id=>document.getElementById(id),root=$('root'),modal=$('modal'),local=location.protocol==='file:',esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),list=a=>a.map(esc).join(''),tabs=['Tabelle','Spiele','Statistik','Highlights']
 let roster=[],db=[],user,v,id=0,tab=0,mine=false
@@ -275,6 +318,7 @@ async function load(q){
  if(['new','duplicate'].includes(q?.action))id=db.length-1
  if(q?.action==='delete')id=0
  modal.close();render()
+ if(q?.action==='day')$('day'+q.r)?.scrollIntoView({block:'start'})
  if(['player','code','remove'].includes(q?.action))people()
  if(q?.action==='save'&&db[id].m[q.i]?.result){
  const msg=q.data.some(x=>x.scores.includes(180))?'180!':q.data.some(x=>x.fin.some(n=>n>=100))?'High Finish!':db[id].m.every(m=>m.result)?'Wettbewerb beendet!':''
@@ -294,15 +338,17 @@ function render(){
  root.innerHTML='<div class=row><select aria-label=Wettbewerb onchange="choose(+this.value)">'+db.map((x,i)=>'<option value='+i+(id===i?' selected':'')+'>'+(x.archived?'Archiv · ':'')+esc(x.name)+'</option>').join('')+'</select>'+(user==='@'?'<button class=on onclick="create()">+ Wettbewerb</button><button onclick="people()">Spieler</button><button onclick="backup()">Datenexport</button>':'')+'</div>'
  root.innerHTML+='<p><button onclick="pref()">Darstellung</button></p>'
  if(!c){root.innerHTML+='<p>Noch kein Wettbewerb angelegt.</p>';return}
+ if(tab===4&&!isLeague(c))tab=0
  let stats=rank(c),done=c.m.filter(m=>m.result).length
- root.innerHTML+='<article><small>'+esc(c.mode.toUpperCase())+' &nbsp; / &nbsp; '+c.players.length+' SPIELER</small><h1>'+esc(c.name)+'</h1>'+esc(c.season||'')+' · '+esc(c.game)+' · '+formatLabel(c)+(isLeague(c)||c.groups>1?' · '+(c.rounds||(c.mode==='Hin & Rück'?2:1))+'× jeder gegen jeden · Punkte S/U/N '+(c.win??3)+'/'+(c.draws?c.draw:'–')+'/'+(c.loss??0):'')+'<p>'+done+' von '+c.m.length+' angesetzten Spielen abgeschlossen</p><progress value='+done+' max='+c.m.length+'></progress></article><nav>'+tabs.map((x,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="go('+i+')">'+x+'</button>').join('')+'</nav>'
+ root.innerHTML+='<article><small>'+esc(c.mode.toUpperCase())+' &nbsp; / &nbsp; '+c.players.length+' SPIELER</small><h1>'+esc(c.name)+'</h1>'+esc(c.season||'')+' · '+(isLeague(c)?'Standard · ':'')+esc(c.game)+' · '+formatLabel(c)+(isLeague(c)||c.groups>1?' · '+(c.rounds||(c.mode==='Hin & Rück'?2:1))+'× jeder gegen jeden · Punkte S/U/N '+(c.win??3)+'/'+(c.draws||c.m.some(m=>dayRule(c,m)?.draws)?c.draw??1:'–')+'/'+(c.loss??0):'')+'<p>'+done+' von '+c.m.length+' angesetzten Spielen abgeschlossen</p><progress value='+done+' max='+c.m.length+'></progress></article><nav>'+(isLeague(c)?[...tabs,'Spieltage']:tabs).map((x,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="go('+i+')">'+x+'</button>').join('')+'</nav>'
  if(user==='@')root.innerHTML+='<details><summary style="cursor:pointer;margin:20px 0">Wettbewerb verwalten</summary><div class=row>'+Object.entries({rename:'Umbenennen',duplicate:'Duplizieren',archive:c.archived?'Reaktivieren':'Archivieren',reset:'Zurücksetzen',delete:'Löschen'}).map(([k,l])=>'<button onclick="manage(\''+k+'\')">'+l+'</button>').join('')+'</div></details>'
  if(isLeague(c)&&user==='@'&&!c.archived)root.innerHTML+='<button onclick="rulesForm()">Ligaregeln ändern</button>'
+ if(tab===4)root.innerHTML+=daysView(c)
  if(tab===0){
  root.innerHTML+=podium(c)
  for(let g of new Set(c.m.map(m=>m.g))){
  if(g==='KO'){root.innerHTML+='<h3>K.-o.-Runden</h3>'+matches(c,true);continue}
- root.innerHTML+='<h3>'+(g==='Liga'? 'Ligatabelle':'Gruppe '+g)+'</h3>'+table('Spieler|Sp.|S|U|N|Legs|Diff.|Pkt.',rank(c,g).map((s,i)=>[(i+1)+'.　'+esc(s.name),s.n,s.w,s.u,s.n-s.w-s.u,s.a+':'+s.b,s.a-s.b,'<b>'+s.pts+'</b>']))
+ root.innerHTML+='<h3>'+(g==='Liga'? 'Ligatabelle':'Gruppe '+g)+'</h3>'+table('Spieler|Sp.|S|U|N|Sets|Legs|Diff.|Pkt.',rank(c,g).map((s,i)=>[(i+1)+'.　'+esc(s.name),s.n,s.w,s.u,s.n-s.w-s.u,s.sf+':'+s.sa,s.a+':'+s.b,s.a-s.b,'<b>'+s.pts+'</b>']))
  }}
  if(tab===1)root.innerHTML+='<p><select aria-label="Spieltag filtern" onchange="window.showDay(this.value)"><option value="">Alle Spieltage</option>'+[...new Set(c.m.map(m=>m.r))].sort((a,b)=>a-b).map(r=>'<option value='+r+'>Runde '+r+'</option>').join('')+'</select></p>'+(user==='@'?'':'<p><button onclick="filterMine()">'+(mine?'Alle anzeigen':'Nur meine Spiele')+'</button></p>')+matches(c,false)
  if(tab===2)root.innerHTML+=table('Spieler|Sp.|Ø 3 Darts|Darts mit AVG|Checkout',stats.sort((a,b)=>b.sum/(b.d||1)-a.sum/(a.d||1)).map(s=>[esc(s.name),s.n,s.d?(s.sum/s.d).toFixed(2):'–',s.d,s.t?(100*s.h/s.t).toFixed(1)+' %':'–']))+'<p>Gewichtet nach Darts. Spiele ohne AVG oder Dartanzahl bleiben beim Average unberücksichtigt.</p>'
@@ -313,7 +359,7 @@ function matches(c,ko){
  const cards=c.m.map((m,i)=>{
  if(ko?m.g!=='KO':mine&&!m.p.includes(user))return ''
  let d=m.pending||m.result
- return '<section data-day="'+m.r+'" class="'+(m.stage==='Verliererrunde'?'lower':'')+'"><small>'+esc(m.stage||m.g)+(m.stage?(['Gewinnerrunde','Verliererrunde','K.-o.-Runde'].includes(m.stage)?' '+m.r:''):' · SPIELTAG '+m.r)+' · BOARD '+(1+i%(c.boards||1))+' · '+formatLabel(c,m)+'</small><div class=row><span>'+m.p.map(esc).join(' vs. ')+'</span><b>'+(d?d.map(x=>x.legs).join(' : '):'Offen')+'</b>'+(m.pending?'Freigabe offen':'')+(user==='@'||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Eintragen')+'</button>':'')+'</div></section>'
+ return '<section data-day="'+m.r+'" class="'+(m.stage==='Verliererrunde'?'lower':'')+'"><small>'+esc(m.stage||m.g)+(m.stage?(['Gewinnerrunde','Verliererrunde','K.-o.-Runde'].includes(m.stage)?' '+m.r:''):' · SPIELTAG '+m.r)+' · BOARD '+(1+i%(c.boards||1))+' · '+formatLabel(c,m)+'</small><div class=row><span>'+m.p.map(esc).join(' vs. ')+'</span><b>'+(scoreText(d))+'</b>'+(m.pending?'Freigabe offen':'')+(user==='@'||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Eintragen')+'</button>':'')+'</div></section>'
  })
  if(!ko)return cards.join('')
  const lanes=new Map()
@@ -374,7 +420,74 @@ window.rulesForm=()=>{
  $('draws').onchange=()=>hint(c.target);hint(c.target)
  modal.querySelector('form').onsubmit=e=>{e.preventDefault();load({action:'rules',id,...points()})}
 }
+function describe(c,rule){
+ if(!rule?.legs)return esc(c.game)+' · First to '+c.target+((rule?.draws??c.draws)?' · Remis möglich':'')
+ const n=((rule.sets||rule.legs)-1)/2
+ return rule.points+' · '+rule.start+' In · '+rule.out+' Out · '+(rule.sets?'Best of '+rule.sets+' Sets · ':'')+'Best of '+rule.legs+' Legs'+(rule.sets?' je Satz':'')+(rule.draws?' · Remis bei '+n+':'+n+(rule.sets?' Sätzen':''):'')
+}
+function scoreText(d){
+ return d?d[0].line?d.map(x=>x.sets).join(' : ')+' Sets · '+d.map(x=>x.legs).join(' : ')+' Legs':d.map(x=>x.legs).join(' : '):'Offen'
+}
+function daysView(c){
+ const byDay=new Map(),admin=user==='@'&&!c.archived
+ c.m.forEach((m,i)=>{if(!byDay.has(m.r))byDay.set(m.r,[]);byDay.get(m.r).push(i)})
+ return [...byDay].map(([r,ids])=>{
+ const day=c.days?.[r],month=day?.month?new Date(day.month+'-01T12:00').toLocaleDateString('de-DE',{month:'long',year:'numeric'}):''
+ const done=ids.filter(i=>c.m[i].result).length
+ return '<section id="day'+r+'"><small>'+esc(month||'SPIELTAG '+r)+' · '+done+' / '+ids.length+' GESPIELT</small><h2>Spieltag '+r+'</h2><p>'+describe(c,day?.rule)+'</p>'+(admin?'<button class=on onclick="dayForm('+r+')">Spieltag einstellen</button>':'')+'<details><summary>Begegnungen ('+ids.length+')</summary>'+ids.map(i=>{
+ const m=c.m[i],d=m.pending||m.result
+ return '<div class=fixture><strong>'+m.p.map(esc).join(' – ')+'</strong><p>'+(m.custom?'Eigener Modus · '+describe(c,m.custom)+'<br>':'')+scoreText(d)+(m.pending?' · Bestätigung offen':'')+'</p><div class=row>'+(admin||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Ergebnis')+'</button>':'')+(admin&&!d?'<button onclick="dayForm('+r+','+i+')">Einzelspiel einstellen</button>':'')+'</div></div>'
+ }).join('')+'</details></section>'
+ }).join('')
+}
+window.dayForm=(r,i=null)=>{
+ const c=db[id],m=i===null?null:c.m[i],day=c.days?.[r],base=m?.custom||day?.rule
+ const best=Array.from({length:10},(_,i)=>3+2*i)
+ const option=(id,label,arr,v)=>'<label>'+label+'<select id='+id+'>'+arr.map(x=>'<option value="'+x+'" '+(x===v?'selected':'')+'>'+((id==='legBest'||id==='setBest')?(x?'Best of '+x:'Nur Legs'):x)+'</option>').join('')+'</select></label>'
+ const others=Object.keys(c.days||{}).filter(x=>+x!==r)
+ const legDefault=2*c.target-1
+ show('<small>SPIELTAG '+r+'</small><h2>'+(m?m.p.map(esc).join(' – '):'Spieltag einstellen')+'</h2><form>'+(m?'':'<label>Monat (optional)<input id=month type=month value="'+(day?.month||'')+'"></label>')+(others.length?'<label>Regeln übernehmen von<select id=source><option value="">Auswählen</option>'+others.map(x=>'<option value="'+x+'">Spieltag '+x+'</option>').join('')+'</select></label>':'')+'<div class=cols>'+option('startScore','Startpunkte',[170,301,501,701],base?.points||parseInt(c.game)||501)+option('entry','Einstieg',['Single','Double','Master'],base?.start||c.game.match(/(Double|Master) In/)?.[1]||'Single')+option('checkout','Checkout',['Single','Double','Master'],base?.out||(/Straight Out|Single Out/.test(c.game)?'Single':/Master Out/.test(c.game)?'Master':'Double'))+option('setBest','Satzmodus',[0,...best],base?.sets||0)+option('legBest','Legs je Spiel / Satz',best,base?.legs||(best.includes(legDefault)?legDefault:5))+'</div><label><input id=dayDraw type=checkbox '+((base?.draws??c.draws)?'checked':'')+'> Unentschieden zulassen</label><p id=summary></p>'+(m?'':'<p>Gilt für offene Spiele ohne eigene Regeln. Eingereichte Ergebnisse bleiben erhalten.</p>')+'<button class=on>Speichern</button>'+(m?.custom?' <button type=button id=inherit>Spieltag-Regeln nutzen</button>':'')+'</form>')
+ const form=modal.querySelector('form')
+ const read=()=>({points:+$('startScore').value,start:$('entry').value,out:$('checkout').value,legs:+$('legBest').value,sets:+$('setBest').value,draws:$('dayDraw').checked})
+ form.onchange=()=>$('summary').innerHTML=describe(c,read())
+ form.onchange()
+ if($('source'))$('source').onchange=e=>{
+ const x=c.days[e.target.value]?.rule;if(!x)return
+ for(const [id,k] of Object.entries({startScore:'points',entry:'start',checkout:'out',legBest:'legs',setBest:'sets'}))$(id).value=x[k]
+ $('dayDraw').checked=x.draws
+ }
+ const save=clear=>load({action:'day',id,i,r,clear,month:m?'':$('month').value,...read()})
+ if($('inherit'))$('inherit').onclick=()=>save(true)
+ form.onsubmit=e=>{e.preventDefault();save(false)}
+}
+function scoreSets(rule,m,d,write){
+ const block=document.createElement('section')
+ block.innerHTML='<h3>Sätze · Legs eintragen</h3><div class=cols>'+m.p.map(esc).map(n=>'<b>'+n+'</b>').join('')+'</div>'+Array.from({length:rule.sets},(_,k)=>'<div class=cols data-set>'+[0,1].map(j=>'<label>Satz '+(k+1)+'<input type=number min=0 max="'+((rule.legs+1)/2)+'" value="'+(d?.[j].line?.[k]??'')+'"></label>').join('')+'</div>').join('')+'<p id=tally></p>'
+ modal.querySelector('fieldset').prepend(block)
+ for(let j=0;j<2;j++)$('legs'+j).readOnly=true
+ function collect(){
+ const lines=[],wins=[0,0],total=[0,0]
+ let ended=false
+ for(const row of block.querySelectorAll('[data-set]')){
+ const pair=[...row.querySelectorAll('input')].map(x=>x.value===''?null:+x.value)
+ row.hidden=ended
+ if(ended)continue
+ if(pair.includes(null)){ended=true;if(!pair.every(x=>x===null))lines.push(pair);continue}
+ lines.push(pair)
+ pair.forEach((n,j)=>total[j]+=n)
+ if(Math.max(...pair)!==(rule.legs+1)/2||pair[0]===pair[1]){ended=true;continue}
+ wins[+(pair[1]>pair[0])]++
+ ended=Math.max(...wins)===(rule.sets+1)/2||rule.draws&&wins.every(n=>n===(rule.sets-1)/2)
+ }
+ $('tally').textContent=wins.join(' : ')+' Sets · '+total.join(' : ')+' Legs'
+ total.forEach((n,j)=>$('legs'+j).value=n)
+ return lines
+ }
+ block.oninput=collect;collect();return collect
+}
+
 function formatLabel(c,m){
+ if(m&&isLeague(c))return describe(c,dayRule(c,m))
  const t=m?targetFor(c,m):c.target
  return (c.draws&&m?.g!=='KO')?'Bis '+t+' Gewinnlegs oder '+(t-1)+':'+(t-1):'First to '+t
 }
@@ -429,7 +542,8 @@ theme()
 function edit(i){
  let m=db[id].m[i],d=m.pending||m.result,admin=user==='@',review=!db[id].archived&&m.pending&&m.by!==user,write=!db[id].archived&&(admin||(!review&&!m.result))
  const fields={legs:'Gewonnene Legs',avg:'3-Dart-AVG',darts:'Darts',hits:'Checkouts',tries:'Versuche',short:'Shortlegs',scores:'High Scores',fin:'High Finishes'}
- show('<h2>Ergebnis prüfen</h2><p>'+formatLabel(db[id],m)+' · '+esc(db[id].game)+'</p>'+(write&&!local?'<details><summary>Scolia importieren</summary><p>Kostenlos auf diesem Gerät. Das Bild bleibt im Browser. Beim Start werden die OCR-Dateien von jsDelivr geladen.</p><input type=file id=image accept="image/jpeg,image/png,image/webp"><button id=scan class=on>Bild auslesen</button><details><summary>Text prüfen oder einfügen</summary><textarea id=raw rows=6 placeholder="Text aus dem Screenshot"></textarea><button id=parseText>Text auswerten</button></details><p role=status id=note></p><div id=preview></div><button hidden id=flip>Seiten tauschen</button> <button hidden class=on id=acceptScan>Werte übernehmen</button></details>':'')+'<p>Highlights einzeln mit Komma trennen, auch Wiederholungen (180, 180, 174).</p><form><fieldset style="border:none;padding:0" '+(write?'':'disabled')+'><div class=cols>'+m.p.map((p,j)=>'<div><b>'+esc(p)+'</b>'+Object.entries(fields).map(([k,l],n)=>'<label>'+l+'<input id='+k+j+(n<5?' type=number min=0 step='+(n===1?'0.01':'1'):'')+(n===0?' required':'')+' value="'+(d?.[j][k]??'')+'"></label>').join('')+'</div>').join('')+'</div></fieldset>'+(write?'<button class=on>Speichern</button>':'')+'</form>'+(review?'<p><button id=yes>Original bestätigen</button> <button id=no>Ablehnen</button></p>':''))
+ show('<h2>Ergebnis prüfen</h2><p>'+formatLabel(db[id],m)+(isLeague(db[id])?'':' · '+esc(db[id].game))+'</p>'+(write&&!local?'<details><summary>Scolia importieren</summary><p>Kostenlos auf diesem Gerät. Das Bild bleibt im Browser. Beim Start werden die OCR-Dateien von jsDelivr geladen.</p><input type=file id=image accept="image/jpeg,image/png,image/webp"><button id=scan class=on>Bild auslesen</button><details><summary>Text prüfen oder einfügen</summary><textarea id=raw rows=6 placeholder="Text aus dem Screenshot"></textarea><button id=parseText>Text auswerten</button></details><p role=status id=note></p><div id=preview></div><button hidden id=flip>Seiten tauschen</button> <button hidden class=on id=acceptScan>Werte übernehmen</button></details>':'')+'<p>Highlights einzeln mit Komma trennen, auch Wiederholungen (180, 180, 174).</p><form><fieldset style="border:none;padding:0" '+(write?'':'disabled')+'><div class=cols>'+m.p.map((p,j)=>'<div><b>'+esc(p)+'</b>'+Object.entries(fields).map(([k,l],n)=>'<label>'+l+'<input id='+k+j+(n<5?' type=number min=0 step='+(n===1?'0.01':'1'):'')+(n===0?' required':'')+' value="'+(d?.[j][k]??'')+'"></label>').join('')+'</div>').join('')+'</div></fieldset>'+(write?'<button class=on>Speichern</button>':'')+'</form>'+(review?'<p><button id=yes>Original bestätigen</button> <button id=no>Ablehnen</button></p>':''))
+ const rule=dayRule(db[id],m),collect=rule?.sets?scoreSets(rule,m,d,write):null
  if(review)for(let [k,action] of [['yes','confirm'],['no','reject']])$(k).onclick=()=>load({action,id,i})
  if($('scan')){
  const scan=$('scan'),note=$('note'),raw=$('raw'),preview=$('preview'),fileInput=$('image')
@@ -449,7 +563,7 @@ function edit(i){
  }
  $('flip').onclick=()=>{players.reverse();display()}
  $('acceptScan').onclick=()=>{
- players.forEach((p,j)=>Object.keys(fields).forEach(k=>{if(p[k]!=null)$(k+j).value=p[k]}))
+ players.forEach((p,j)=>Object.keys(fields).forEach(k=>{if(p[k]!=null&&!(collect&&k==='legs'))$(k+j).value=p[k]}))
  scan.closest('details').open=false
  $('legs0').scrollIntoView({block:'center'})
  }
@@ -476,7 +590,7 @@ function edit(i){
  let val=$(k+j).value.trim()
  return [k,n>=5?val.split(/[,;\s]+/).filter(Boolean).map(Number):k==='avg'&&!val?null:+val]
  })))
- load({action:'save',id,i,data})
+ load({action:'save',id,i,data,lines:collect?.()})
  }}
 Object.assign(window,{edit,create,choose:i=>{id=i;render()},go:i=>{tab=i;render()},filterMine:()=>{mine=!mine;render()}})
 if(local||sessionStorage.keyCode)load();else login()

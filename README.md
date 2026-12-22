@@ -40,3 +40,7 @@ Die Boardnummern sind zyklische Vorschläge. Finale und Vorrunde können untersc
 1–12 Durchgänge pro Paar, wechselndes Heimrecht. Unter Ligaregeln ändern lassen sich die Punkte und Durchgänge auch später anpassen. Remis bei drei Gewinnlegs ergibt 2:2, maximal vier Legs. Im K.-o. wird immer bis zum Sieg gespielt.
 
 Gruppen mit 2, 4 oder 8 Gruppen und 1, 2 oder 4 Qualifikanten je Gruppe. Freilose zählen als spielfrei. Doppel-K.-o. startet nach den Gruppen für alle Qualifizierten bei null Niederlagen. Die zweite Niederlage beendet den Wettbewerb. Ein Sieg aus der Verliererrunde im Grand Final löst das Entscheidungsfinale aus. Im einfachen K.-o. optionales Bronzespiel. Tests über node formats.js.
+
+## Spieltage
+
+In Ligen den Reiter Spieltage öffnen. Monat und Format gelten pro Spieltag. Unter Begegnungen sind individuelle Ausnahmen möglich. Bereits eingereichte Spiele behalten ihre Regeln. In Satzpartien werden die Legstände je Satz eingetragen. Die Tabelle wertet das Spiel nach Sätzen und führt die Legdifferenz als bisherigen Tie-Breaker weiter. Bei aktiviertem Remis endet Best of 5 Sets bei 2:2. Die Sätze selbst werden immer ausgespielt. Scolia ergänzt Statistiken, die Satzstände sind separat einzutragen.
