@@ -39,10 +39,13 @@ export function apply(db,q,user){
  const next={...c,mode:'Liga',m:[]}
  rules(next,q)
  schedule(next)
- for(let i=0;i<next.m.length;i++)if(c.m[i]?.custom)next.m[i].custom=c.m[i].custom
+ for(const [day,setting] of Object.entries(next.days||{}))if(setting.allPlay&&next.m.some(x=>x.r===+day))expandDay(next,+day)
+ const key=x=>JSON.stringify([x.r,...x.p])
+ const lookup=new Map(next.m.map(x=>[key(x),x]))
+ for(const x of c.m)if(x.custom&&lookup.has(key(x)))lookup.get(key(x)).custom=x.custom
  if(next.days)next.days=Object.fromEntries(Object.entries(next.days).filter(([r])=>next.m.some(x=>x.r===+r)))
  for(const x of c.m.filter(x=>x.result||x.pending)){
- const y=next.m.find(y=>y.r===x.r&&y.p.every((name,i)=>name===x.p[i]))
+ const y=lookup.get(key(x))
  if(!y)throw Error('Diese Verkürzung würde Ergebnisse entfernen.')
  const [a,b]=x.result||x.pending
  if(!a.line&&!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
@@ -235,6 +238,16 @@ function rules(c,q){
 export function dayRule(c,m){
  return m?.custom||c.days?.[m?.r]?.rule
 }
+function expandDay(c,r){
+ const cycle={...c,m:[],rounds:1}
+ schedule(cycle)
+ const n=c.players.length-1+c.players.length%2
+ const added=cycle.m.filter(x=>x.r!==1+(r-1)%n).map(x=>({
+   p:x.p,g:'Liga',r,extra:1+(x.r-r%n+n)%n
+ })).sort((a,b)=>a.extra-b.extra)
+ const last=c.m.findLastIndex(x=>x.r===r)
+ c.m.splice(last+1,0,...added)
+}
 function configureDay(c,q){
  const m=q.i==null?null:c.m[q.i]
  if(!Number.isInteger(q.r)||!c.m.some(x=>x.r===q.r)||q.i!=null&&(!Number.isInteger(q.i)||m?.r!==q.r))throw Error('Spieltag prüfen.')
@@ -245,11 +258,19 @@ function configureDay(c,q){
  if(![170,301,501,701].includes(points)||!['Single','Double','Master'].includes(start)||!['Single','Double','Master'].includes(out)||!best(legs)||!(sets===0||best(sets))||typeof month!=='string'||month&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('Spielregeln oder Monat prüfen.')
  const rule={points,start,out,legs,sets,draws:!!q.draws}
  if(m){m.custom=rule;return}
+ const prev=!!c.days?.[q.r]?.allPlay,allPlay=q.allPlay??prev
+ if(typeof allPlay!=='boolean')throw Error('Spieltag-Modus prüfen.')
+ if(allPlay&&!prev)expandDay(c,q.r)
+ if(!allPlay&&prev){
+ const extra=x=>x.r===q.r&&x.extra
+ if(c.m.some(x=>extra(x)&&(x.result||x.pending||x.custom)))throw Error('Zusatzspiele mit Ergebnissen oder eigenen Regeln können nicht entfernt werden.')
+ c.m=c.m.filter(x=>!extra(x))
+ }
  c.days??={}
  for(const x of c.m.filter(x=>x.r===q.r&&!x.custom&&(x.result||x.pending))){
  x.custom=dayRule(c,x)||{legacy:true,draws:!!c.draws}
  }
- c.days[q.r]={month,rule}
+ c.days[q.r]={month,rule,allPlay}
 }
 function setTotals(rule,lines){
  const tally=[0,0],legs=[0,0],target=(rule.sets+1)/2,goal=(rule.legs+1)/2

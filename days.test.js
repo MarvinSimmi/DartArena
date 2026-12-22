@@ -29,3 +29,32 @@ for(let n=3;n<=21;n+=2){
  run({action:'reset'})
 }
 console.log('Spieltag OK')
+for(const n of [2,3,4,5,8,11,32,64]){
+ db=[]
+ run({action:'new',mode:'Liga',name:'Liga',players:Array.from({length:n},(_,i)=>'P'+i),game:'501',target:3,rounds:2})
+ const initial=structuredClone(db[0].m)
+ const r=n+1-(n===2?1:0)
+ const opts={...day,r,allPlay:true,sets:0}
+ run(opts);run(opts)
+ const fixtures=()=>db[0].m.filter(x=>x.r===r)
+ const count=n*(n-1)/2
+ assert.equal(fixtures().length,count)
+ assert.equal(new Set(fixtures().map(x=>x.p.slice().sort().join(','))).size,count)
+ for(const round of new Set(fixtures().map(x=>x.extra||1))){
+ const names=fixtures().filter(x=>(x.extra||1)===round).flatMap(x=>x.p)
+ assert.equal(new Set(names).size,n-n%2)
+ }
+ assert.deepEqual(db[0].m.filter(x=>!x.extra),initial)
+ run({...opts,allPlay:false})
+ assert.deepEqual(db[0].m,initial)
+ run(opts)
+ if(n>2){
+ const i=db[0].m.findIndex(x=>x.extra)
+ run({action:'save',i,data:[{...data[0],legs:3},data[1]]})
+ assert.throws(()=>run({...opts,allPlay:false}))
+ run({action:'rules',rounds:3,win:4,loss:0})
+ assert.equal(fixtures().length,count)
+ assert.equal(rank(db[0])[0].pts,4)
+ }
+}
+console.log('Round robin days OK')

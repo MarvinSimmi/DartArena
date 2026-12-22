@@ -72,10 +72,13 @@ function apply(db,q,user){
  const next={...c,mode:'Liga',m:[]}
  rules(next,q)
  schedule(next)
- for(let i=0;i<next.m.length;i++)if(c.m[i]?.custom)next.m[i].custom=c.m[i].custom
+ for(const [day,setting] of Object.entries(next.days||{}))if(setting.allPlay&&next.m.some(x=>x.r===+day))expandDay(next,+day)
+ const key=x=>JSON.stringify([x.r,...x.p])
+ const lookup=new Map(next.m.map(x=>[key(x),x]))
+ for(const x of c.m)if(x.custom&&lookup.has(key(x)))lookup.get(key(x)).custom=x.custom
  if(next.days)next.days=Object.fromEntries(Object.entries(next.days).filter(([r])=>next.m.some(x=>x.r===+r)))
  for(const x of c.m.filter(x=>x.result||x.pending)){
- const y=next.m.find(y=>y.r===x.r&&y.p.every((name,i)=>name===x.p[i]))
+ const y=lookup.get(key(x))
  if(!y)throw Error('Diese Verkürzung würde Ergebnisse entfernen.')
  const [a,b]=x.result||x.pending
  if(!a.line&&!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
@@ -268,6 +271,16 @@ function rules(c,q){
 function dayRule(c,m){
  return m?.custom||c.days?.[m?.r]?.rule
 }
+function expandDay(c,r){
+ const cycle={...c,m:[],rounds:1}
+ schedule(cycle)
+ const n=c.players.length-1+c.players.length%2
+ const added=cycle.m.filter(x=>x.r!==1+(r-1)%n).map(x=>({
+   p:x.p,g:'Liga',r,extra:1+(x.r-r%n+n)%n
+ })).sort((a,b)=>a.extra-b.extra)
+ const last=c.m.findLastIndex(x=>x.r===r)
+ c.m.splice(last+1,0,...added)
+}
 function configureDay(c,q){
  const m=q.i==null?null:c.m[q.i]
  if(!Number.isInteger(q.r)||!c.m.some(x=>x.r===q.r)||q.i!=null&&(!Number.isInteger(q.i)||m?.r!==q.r))throw Error('Spieltag prüfen.')
@@ -278,11 +291,19 @@ function configureDay(c,q){
  if(![170,301,501,701].includes(points)||!['Single','Double','Master'].includes(start)||!['Single','Double','Master'].includes(out)||!best(legs)||!(sets===0||best(sets))||typeof month!=='string'||month&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('Spielregeln oder Monat prüfen.')
  const rule={points,start,out,legs,sets,draws:!!q.draws}
  if(m){m.custom=rule;return}
+ const prev=!!c.days?.[q.r]?.allPlay,allPlay=q.allPlay??prev
+ if(typeof allPlay!=='boolean')throw Error('Spieltag-Modus prüfen.')
+ if(allPlay&&!prev)expandDay(c,q.r)
+ if(!allPlay&&prev){
+ const extra=x=>x.r===q.r&&x.extra
+ if(c.m.some(x=>extra(x)&&(x.result||x.pending||x.custom)))throw Error('Zusatzspiele mit Ergebnissen oder eigenen Regeln können nicht entfernt werden.')
+ c.m=c.m.filter(x=>!extra(x))
+ }
  c.days??={}
  for(const x of c.m.filter(x=>x.r===q.r&&!x.custom&&(x.result||x.pending))){
  x.custom=dayRule(c,x)||{legacy:true,draws:!!c.draws}
  }
- c.days[q.r]={month,rule}
+ c.days[q.r]={month,rule,allPlay}
 }
 function setTotals(rule,lines){
  const tally=[0,0],legs=[0,0],target=(rule.sets+1)/2,goal=(rule.legs+1)/2
@@ -340,7 +361,7 @@ function render(){
  if(!c){root.innerHTML+='<p>Noch kein Wettbewerb angelegt.</p>';return}
  if(tab===4&&!isLeague(c))tab=0
  let stats=rank(c),done=c.m.filter(m=>m.result).length
- root.innerHTML+='<article><small>'+esc(c.mode.toUpperCase())+' &nbsp; / &nbsp; '+c.players.length+' SPIELER</small><h1>'+esc(c.name)+'</h1>'+esc(c.season||'')+' · '+(isLeague(c)?'Standard · ':'')+esc(c.game)+' · '+formatLabel(c)+(isLeague(c)||c.groups>1?' · '+(c.rounds||(c.mode==='Hin & Rück'?2:1))+'× jeder gegen jeden · Punkte S/U/N '+(c.win??3)+'/'+(c.draws||c.m.some(m=>dayRule(c,m)?.draws)?c.draw??1:'–')+'/'+(c.loss??0):'')+'<p>'+done+' von '+c.m.length+' angesetzten Spielen abgeschlossen</p><progress value='+done+' max='+c.m.length+'></progress></article><nav>'+(isLeague(c)?[...tabs,'Spieltage']:tabs).map((x,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="go('+i+')">'+x+'</button>').join('')+'</nav>'
+ root.innerHTML+='<article><small>'+esc(c.mode.toUpperCase())+' &nbsp; / &nbsp; '+c.players.length+' SPIELER</small><h1>'+esc(c.name)+'</h1>'+esc(c.season||'')+' · '+(isLeague(c)?'Standard · ':'')+esc(c.game)+' · '+formatLabel(c)+(isLeague(c)||c.groups>1?' · '+ (Object.values(c.days||{}).some(x=>x.allPlay)?'Individueller Spielplan':(c.rounds||(c.mode==='Hin & Rück'?2:1))+'× jeder gegen jeden')+' · Punkte S/U/N '+(c.win??3)+'/'+(c.draws||c.m.some(m=>dayRule(c,m)?.draws)?c.draw??1:'–')+'/'+(c.loss??0):'')+'<p>'+done+' von '+c.m.length+' angesetzten Spielen abgeschlossen</p><progress value='+done+' max='+c.m.length+'></progress></article><nav>'+(isLeague(c)?[...tabs,'Spieltage']:tabs).map((x,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="go('+i+')">'+x+'</button>').join('')+'</nav>'
  if(user==='@')root.innerHTML+='<details><summary style="cursor:pointer;margin:20px 0">Wettbewerb verwalten</summary><div class=row>'+Object.entries({rename:'Umbenennen',duplicate:'Duplizieren',archive:c.archived?'Reaktivieren':'Archivieren',reset:'Zurücksetzen',delete:'Löschen'}).map(([k,l])=>'<button onclick="manage(\''+k+'\')">'+l+'</button>').join('')+'</div></details>'
  if(isLeague(c)&&user==='@'&&!c.archived)root.innerHTML+='<button onclick="rulesForm()">Ligaregeln ändern</button>'
  if(tab===4)root.innerHTML+=daysView(c)
@@ -359,7 +380,7 @@ function matches(c,ko){
  const cards=c.m.map((m,i)=>{
  if(ko?m.g!=='KO':mine&&!m.p.includes(user))return ''
  let d=m.pending||m.result
- return '<section data-day="'+m.r+'" class="'+(m.stage==='Verliererrunde'?'lower':'')+'"><small>'+esc(m.stage||m.g)+(m.stage?(['Gewinnerrunde','Verliererrunde','K.-o.-Runde'].includes(m.stage)?' '+m.r:''):' · SPIELTAG '+m.r)+' · BOARD '+(1+i%(c.boards||1))+' · '+formatLabel(c,m)+'</small><div class=row><span>'+m.p.map(esc).join(' vs. ')+'</span><b>'+(scoreText(d))+'</b>'+(m.pending?'Freigabe offen':'')+(user==='@'||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Eintragen')+'</button>':'')+'</div></section>'
+ return '<section data-day="'+m.r+'" class="'+(m.stage==='Verliererrunde'?'lower':'')+'"><small>'+esc(m.stage||m.g)+(m.stage?(['Gewinnerrunde','Verliererrunde','K.-o.-Runde'].includes(m.stage)?' '+m.r:''):' · SPIELTAG '+m.r)+(c.days?.[m.r]?.allPlay?' · RUNDE '+(m.extra||1):'')+' · BOARD '+(1+i%(c.boards||1))+' · '+formatLabel(c,m)+'</small><div class=row><span>'+m.p.map(esc).join(' vs. ')+'</span><b>'+(scoreText(d))+'</b>'+(m.pending?'Freigabe offen':'')+(user==='@'||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Eintragen')+'</button>':'')+'</div></section>'
  })
  if(!ko)return cards.join('')
  const lanes=new Map()
@@ -434,9 +455,9 @@ function daysView(c){
  return [...byDay].map(([r,ids])=>{
  const day=c.days?.[r],month=day?.month?new Date(day.month+'-01T12:00').toLocaleDateString('de-DE',{month:'long',year:'numeric'}):''
  const done=ids.filter(i=>c.m[i].result).length
- return '<section id="day'+r+'"><small>'+esc(month||'SPIELTAG '+r)+' · '+done+' / '+ids.length+' GESPIELT</small><h2>Spieltag '+r+'</h2><p>'+describe(c,day?.rule)+'</p>'+(admin?'<button class=on onclick="dayForm('+r+')">Spieltag einstellen</button>':'')+'<details><summary>Begegnungen ('+ids.length+')</summary>'+ids.map(i=>{
+ return '<section id="day'+r+'"><small>'+esc(month||'SPIELTAG '+r)+' · '+done+' / '+ids.length+' GESPIELT</small><h2>Spieltag '+r+'</h2>'+(day?.allPlay?'<b>Jeder gegen jeden · '+(c.players.length-1)+' Spiele pro Person</b>':'')+'<p>'+describe(c,day?.rule)+'</p>'+(admin?'<button class=on onclick="dayForm('+r+')">Spieltag einstellen</button>':'')+'<details><summary>Begegnungen ('+ids.length+')</summary>'+ids.map((i,j)=>{
  const m=c.m[i],d=m.pending||m.result
- return '<div class=fixture><strong>'+m.p.map(esc).join(' – ')+'</strong><p>'+(m.custom?'Eigener Modus · '+describe(c,m.custom)+'<br>':'')+scoreText(d)+(m.pending?' · Bestätigung offen':'')+'</p><div class=row>'+(admin||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Ergebnis')+'</button>':'')+(admin&&!d?'<button onclick="dayForm('+r+','+i+')">Einzelspiel einstellen</button>':'')+'</div></div>'
+ return (day?.allPlay&&(!j||c.m[ids[j-1]].extra!==m.extra)?'<h3>Runde '+(m.extra||1)+'</h3>':'')+'<div class=fixture><strong>'+m.p.map(esc).join(' – ')+'</strong><p>'+(m.custom?'Eigener Modus · '+describe(c,m.custom)+'<br>':'')+scoreText(d)+(m.pending?' · Bestätigung offen':'')+'</p><div class=row>'+(admin||m.p.includes(user)?'<button onclick="edit('+i+')">'+(d?'Details':'Ergebnis')+'</button>':'')+(admin&&!d?'<button onclick="dayForm('+r+','+i+')">Einzelspiel einstellen</button>':'')+'</div></div>'
  }).join('')+'</details></section>'
  }).join('')
 }
@@ -446,17 +467,25 @@ window.dayForm=(r,i=null)=>{
  const option=(id,label,arr,v)=>'<label>'+label+'<select id='+id+'>'+arr.map(x=>'<option value="'+x+'" '+(x===v?'selected':'')+'>'+((id==='legBest'||id==='setBest')?(x?'Best of '+x:'Nur Legs'):x)+'</option>').join('')+'</select></label>'
  const others=Object.keys(c.days||{}).filter(x=>+x!==r)
  const legDefault=2*c.target-1
- show('<small>SPIELTAG '+r+'</small><h2>'+(m?m.p.map(esc).join(' – '):'Spieltag einstellen')+'</h2><form>'+(m?'':'<label>Monat (optional)<input id=month type=month value="'+(day?.month||'')+'"></label>')+(others.length?'<label>Regeln übernehmen von<select id=source><option value="">Auswählen</option>'+others.map(x=>'<option value="'+x+'">Spieltag '+x+'</option>').join('')+'</select></label>':'')+'<div class=cols>'+option('startScore','Startpunkte',[170,301,501,701],base?.points||parseInt(c.game)||501)+option('entry','Einstieg',['Single','Double','Master'],base?.start||c.game.match(/(Double|Master) In/)?.[1]||'Single')+option('checkout','Checkout',['Single','Double','Master'],base?.out||(/Straight Out|Single Out/.test(c.game)?'Single':/Master Out/.test(c.game)?'Master':'Double'))+option('setBest','Satzmodus',[0,...best],base?.sets||0)+option('legBest','Legs je Spiel / Satz',best,base?.legs||(best.includes(legDefault)?legDefault:5))+'</div><label><input id=dayDraw type=checkbox '+((base?.draws??c.draws)?'checked':'')+'> Unentschieden zulassen</label><p id=summary></p>'+(m?'':'<p>Gilt für offene Spiele ohne eigene Regeln. Eingereichte Ergebnisse bleiben erhalten.</p>')+'<button class=on>Speichern</button>'+(m?.custom?' <button type=button id=inherit>Spieltag-Regeln nutzen</button>':'')+'</form>')
+ show('<small>SPIELTAG '+r+'</small><h2>'+(m?m.p.map(esc).join(' – '):'Spieltag einstellen')+'</h2><form>'+(m?'':'<label>Monat (optional)<input id=month type=month value="'+(day?.month||'')+'"></label><label><input id=allPlay type=checkbox '+(day?.allPlay?'checked':'')+'> Jeder gegen jeden an diesem Spieltag</label><p id=pairCount></p>')+(others.length?'<label>Regeln übernehmen von<select id=source><option value="">Auswählen</option>'+others.map(x=>'<option value="'+x+'">Spieltag '+x+'</option>').join('')+'</select></label>':'')+'<div class=cols>'+option('startScore','Startpunkte',[170,301,501,701],base?.points||parseInt(c.game)||501)+option('entry','Einstieg',['Single','Double','Master'],base?.start||c.game.match(/(Double|Master) In/)?.[1]||'Single')+option('checkout','Checkout',['Single','Double','Master'],base?.out||(/Straight Out|Single Out/.test(c.game)?'Single':/Master Out/.test(c.game)?'Master':'Double'))+option('setBest','Satzmodus',[0,...best],base?.sets||0)+option('legBest','Legs je Spiel / Satz',best,base?.legs||(best.includes(legDefault)?legDefault:5))+'</div><label><input id=dayDraw type=checkbox '+((base?.draws??c.draws)?'checked':'')+'> Unentschieden zulassen</label><p id=summary></p>'+(m?'':'<p>Gilt für offene Spiele ohne eigene Regeln. Eingereichte Ergebnisse bleiben erhalten.</p>')+'<button class=on>Speichern</button>'+(m?.custom?' <button type=button id=inherit>Spieltag-Regeln nutzen</button>':'')+'</form>')
  const form=modal.querySelector('form')
  const read=()=>({points:+$('startScore').value,start:$('entry').value,out:$('checkout').value,legs:+$('legBest').value,sets:+$('setBest').value,draws:$('dayDraw').checked})
- form.onchange=()=>$('summary').innerHTML=describe(c,read())
+ form.onchange=()=>{
+ $('summary').innerHTML=describe(c,read())
+ if(!m){
+ const n=c.players.length
+ $('pairCount').textContent=$('allPlay').checked?(n*(n-1)/2)+' Begegnungen in '+(n-1+n%2)+' Runden · '+(n-1)+' Spiele pro Person. Alle zählen zur Liga. Andere Spieltage bleiben unverändert.':Math.floor(n/2)+' Begegnungen nach regulärem Spielplan.'
+ }
+ }
  form.onchange()
  if($('source'))$('source').onchange=e=>{
  const x=c.days[e.target.value]?.rule;if(!x)return
  for(const [id,k] of Object.entries({startScore:'points',entry:'start',checkout:'out',legBest:'legs',setBest:'sets'}))$(id).value=x[k]
  $('dayDraw').checked=x.draws
  }
- const save=clear=>load({action:'day',id,i,r,clear,month:m?'':$('month').value,...read()})
+ const save=clear=>{
+ if(!m&&day?.allPlay&&!$('allPlay').checked&&!confirm('Auf den regulären Spielplan zurückstellen und offene Zusatzspiele entfernen?'))return
+ return load({action:'day',id,i,r,clear,allPlay:m?undefined:$('allPlay').checked,month:m?'':$('month').value,...read()})}
  if($('inherit'))$('inherit').onclick=()=>save(true)
  form.onsubmit=e=>{e.preventDefault();save(false)}
 }
