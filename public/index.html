@@ -429,20 +429,47 @@ theme()
 function edit(i){
  let m=db[id].m[i],d=m.pending||m.result,admin=user==='@',review=!db[id].archived&&m.pending&&m.by!==user,write=!db[id].archived&&(admin||(!review&&!m.result))
  const fields={legs:'Gewonnene Legs',avg:'3-Dart-AVG',darts:'Darts',hits:'Checkouts',tries:'Versuche',short:'Shortlegs',scores:'High Scores',fin:'High Finishes'}
- show('<h2>Ergebnis prüfen</h2><p>'+formatLabel(db[id],m)+' · '+esc(db[id].game)+'</p>'+(write&&!local?'<details><summary>Scolia importieren</summary><p>Das Bild wird zur Analyse an OpenAI gesendet. Nur mit Einwilligung hochladen. Bitte alle Werte prüfen.</p><input type=file id=image accept="image/jpeg,image/png,image/webp"><button id=scan>Bild senden</button></details>':'')+'<p>Highlights einzeln mit Komma trennen, auch Wiederholungen (180, 180, 174).</p><form><fieldset style="border:none;padding:0" '+(write?'':'disabled')+'><div class=cols>'+m.p.map((p,j)=>'<div><b>'+esc(p)+'</b>'+Object.entries(fields).map(([k,l],n)=>'<label>'+l+'<input id='+k+j+(n<5?' type=number min=0 step='+(n===1?'0.01':'1'):'')+(n===0?' required':'')+' value="'+(d?.[j][k]??'')+'"></label>').join('')+'</div>').join('')+'</div></fieldset>'+(write?'<button class=on>Speichern</button>':'')+'</form>'+(review?'<p><button id=yes>Original bestätigen</button> <button id=no>Ablehnen</button></p>':''))
+ show('<h2>Ergebnis prüfen</h2><p>'+formatLabel(db[id],m)+' · '+esc(db[id].game)+'</p>'+(write&&!local?'<details><summary>Scolia importieren</summary><p>Kostenlos auf diesem Gerät. Das Bild bleibt im Browser. Beim Start werden die OCR-Dateien von jsDelivr geladen.</p><input type=file id=image accept="image/jpeg,image/png,image/webp"><button id=scan class=on>Bild auslesen</button><details><summary>Text prüfen oder einfügen</summary><textarea id=raw rows=6 placeholder="Text aus dem Screenshot"></textarea><button id=parseText>Text auswerten</button></details><p role=status id=note></p><div id=preview></div><button hidden id=flip>Seiten tauschen</button> <button hidden class=on id=acceptScan>Werte übernehmen</button></details>':'')+'<p>Highlights einzeln mit Komma trennen, auch Wiederholungen (180, 180, 174).</p><form><fieldset style="border:none;padding:0" '+(write?'':'disabled')+'><div class=cols>'+m.p.map((p,j)=>'<div><b>'+esc(p)+'</b>'+Object.entries(fields).map(([k,l],n)=>'<label>'+l+'<input id='+k+j+(n<5?' type=number min=0 step='+(n===1?'0.01':'1'):'')+(n===0?' required':'')+' value="'+(d?.[j][k]??'')+'"></label>').join('')+'</div>').join('')+'</div></fieldset>'+(write?'<button class=on>Speichern</button>':'')+'</form>'+(review?'<p><button id=yes>Original bestätigen</button> <button id=no>Ablehnen</button></p>':''))
  if(review)for(let [k,action] of [['yes','confirm'],['no','reject']])$(k).onclick=()=>load({action,id,i})
- if($('scan'))$('scan').onclick=()=>{
- let file=$('image').files[0];if(!file||file.size>4000000)return alert('Bild bis 4 MB wählen')
- let reader=new FileReader()
- reader.onload=async()=>{try{
- const {players}=await api({action:'scan',image:reader.result})
- if(!modal.open||!$('scan')||$('image').files[0]!==file)return
- let rev=players[1].name===m.p[0]||players[0].name===m.p[1]
- if(rev)players.reverse()
- if(!confirm(players.map((p,j)=>p.name+' → '+m.p[j]).join('\n')+'\nFelder ersetzen?'))return
- players.forEach((p,j)=>Object.keys(fields).forEach(k=>$(k+j).value=p[k]??''))
- }catch(e){alert(e.message)}}
- reader.readAsDataURL(file)}
+ if($('scan')){
+ const scan=$('scan'),note=$('note'),raw=$('raw'),preview=$('preview'),fileInput=$('image')
+ let players=[]
+ function display(){
+ preview.innerHTML=players.map((p,j)=>'<p>'+esc(p.name||['Links','Rechts'][j])+' → <b>'+esc(m.p[j])+'</b><br>'+Object.keys(fields).filter(k=>p[k]!=null).map(k=>fields[k]+' '+esc(p[k])).join(' · ')+'</p>').join('')
+ $('acceptScan').hidden=$('flip').hidden=!players.some(p=>Object.keys(fields).some(k=>p[k]!=null))
+ note.textContent=$('acceptScan').hidden?'Keine Werte erkannt. Bitte Text prüfen.':'Reihenfolge und Zahlen prüfen. Nur erkannte Felder werden ersetzt.'
+ }
+ async function parse(){
+ const {parseScolia}=await import('./ocr.js')
+ if(!scan.isConnected)return
+ players=parseScolia(raw.value)
+ const norm=x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,'')
+ if(players[1].name&&norm(players[1].name)===norm(m.p[0])||players[0].name&&norm(players[0].name)===norm(m.p[1]))players.reverse()
+ display()
+ }
+ $('flip').onclick=()=>{players.reverse();display()}
+ $('acceptScan').onclick=()=>{
+ players.forEach((p,j)=>Object.keys(fields).forEach(k=>{if(p[k]!=null)$(k+j).value=p[k]}))
+ scan.closest('details').open=false
+ $('legs0').scrollIntoView({block:'center'})
+ }
+ function clear(){preview.innerHTML='';$('acceptScan').hidden=$('flip').hidden=true;note.textContent=''}
+ fileInput.onchange=()=>{raw.value='';clear()}
+ raw.oninput=clear
+ $('parseText').onclick=()=>parse().catch(()=>note.textContent='Seite neu laden und erneut versuchen.')
+ scan.onclick=async()=>{
+ const file=fileInput.files[0]
+ if(!file||file.size>12000000){note.textContent='Bitte Bild bis 12 MB auswählen.';return}
+ clear();scan.disabled=fileInput.disabled=raw.disabled=$('parseText').disabled=true
+ note.textContent='Texterkennung wird geladen …'
+ try{
+ const {recognize}=await import('./ocr.js')
+ raw.value=await recognize(file,s=>note.textContent=s)
+ await parse()
+ }catch(e){note.textContent=e.message}
+ finally{scan.disabled=fileInput.disabled=raw.disabled=false;if(scan.isConnected)$('parseText').disabled=false}
+ }
+ }
  modal.querySelector('form').onsubmit=e=>{
  e.preventDefault()
  let data=m.p.map((_,j)=>Object.fromEntries(Object.keys(fields).map((k,n)=>{

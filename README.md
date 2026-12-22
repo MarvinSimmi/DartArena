@@ -12,7 +12,7 @@ Für einen privaten Dartclub. Zum Ausprobieren public/index.html direkt vom Rech
        {"@":"ADMINCODE","Marvin.Simmi":"CODE1","Chriss":"CODE2"}
 
    Für jeden Zugang einen anderen zufälligen Code aus einem Passwortmanager verwenden (keine feste Mindestlänge, empfohlen 32 Zeichen). @ ist der Admin. Codes einzeln privat verteilen. Keine echten Codes ins Repository schreiben. Zum Sperren den Eintrag entfernen und neu deployen. Alle angemeldeten Personen sehen alle Wettbewerbe dieses Clubs.
-5. Optional OPENAI_API_KEY als Secret setzen. Der Import sendet das Bild an OpenAI, kann Kosten verursachen und ist für alle Spieler verfügbar. Vor Freigabe Kosten und Anfragelimits einrichten. Bilder nur mit Einwilligung senden. Sie werden nicht in D1 archiviert.
+5. Die Scolia-Texterkennung läuft im Browser über Tesseract.js. Für die Bibliothek und die Sprachdaten wird jsDelivr benötigt. Kein API-Schlüssel erforderlich. Nur bestätigte Formularwerte werden gespeichert.
 6. Nach Änderungen neu deployen. Mit Admincode anmelden, Wettbewerb erstellen und Namen exakt wie im Secret verwenden. Mit zwei Spielerzugängen in getrennten Browsern Eingabe und Bestätigung prüfen. Keine Produktionsdatenbank an fremde Preview-Branches binden.
 
 ## Spielbetrieb
