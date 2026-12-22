@@ -26,3 +26,5 @@ Wertung nach Siegen (3 Punkte), Legdifferenz, gewonnenen Legs und zuletzt Startr
 Persönliche Codes statt Registrierung. Keine Live-Wurfeingabe, freie Regel-Engine, automatische Screenshot-Spielsuche, öffentliche Zuschaueransicht oder Karriereprofile. Die Daten liegen als ein versioniertes JSON in D1 für kleine private Wettbewerbe. Vor größerem Betrieb Datenmodell aufteilen, Backups, Zugriffsschutz und Limits prüfen. Kein Änderungsverlauf.
 
 Tests mit node test.js und node smoke.cjs (simulierte Browseroberfläche). Bei Änderungen an engine.js den eingebetteten Abschnitt in public/index.html bis vor const $ ebenfalls aktualisieren, dabei export entfernen.
+
+Bereit für Cloudflare
