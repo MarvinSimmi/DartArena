@@ -3,7 +3,7 @@ export async function onRequest({env,request}){
  const send=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}})
  try{
  const key=request.headers.get('Authorization')?.slice(7)
- const user=Object.entries(JSON.parse(env.ACCOUNTS)).find(([n,k])=>key&&k===key&&key.length>=20)?.[0]
+ const user=Object.entries(JSON.parse(env.ACCOUNTS)).find(([n,k])=>key&&k===key)?.[0]
  if(!user)return send('Zugangscode ungültig',401)
  const row=await env.DB.prepare('SELECT * FROM arena WHERE id=1').first()
  const db=JSON.parse(row.data)
