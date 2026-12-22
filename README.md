@@ -19,7 +19,7 @@ Für einen privaten Dartclub. Zum Ausprobieren public/index.html direkt vom Rech
 
 Unter Spiele die Begegnung auswählen. Ergebnisse manuell eintragen oder per Screenshot vorbefüllen, Reihenfolge und Highlights prüfen. Für jeden einzelnen High Score einen Wert eingeben. Die Statistik summiert Wiederholungen. Bei aktivierter Freigabe bestätigt der Gegner oder lehnt ab. Adminänderungen zählen sofort. Andere Geräte fragen alle 20 Sekunden den Stand ab. Bei Konflikten neu laden und erneut eintragen.
 
-Wertung nach Siegen (Punkte einstellbar), Legdifferenz, gewonnenen Legs und zuletzt Startreihenfolge. Kein Remis. Gruppen A und B spielen über Kreuz im Halbfinale. Folgerunden entstehen nach Abschluss der Vorrunde. Bereits begonnene Folgerunden sperren Änderungen. Der AVG gewichtet gerundete Matchwerte mit Dartanzahl. Spielvarianten sind Bezeichnungen, alle Modi verwenden Gewinnlegs.
+Wertung nach Siegen (Punkte einstellbar), Legdifferenz, gewonnenen Legs und zuletzt Startreihenfolge. Optionales Remis nach zwei Legs weniger als der doppelten Gewinnlegzahl. Die Sortierung beginnt mit den Tabellenpunkten. Gruppen A und B spielen über Kreuz im Halbfinale. Folgerunden entstehen nach Abschluss der Vorrunde. Bereits begonnene Folgerunden sperren Änderungen. Der AVG gewichtet gerundete Matchwerte mit Dartanzahl. Spielvarianten sind Bezeichnungen, alle Modi verwenden Gewinnlegs.
 
 ## Grenzen dieser Version
 
@@ -34,3 +34,9 @@ Vorhandene Pages-Konfiguration mit public, DB und ACCOUNTS beibehalten. Die API 
 Admin über @ anmelden. Unter Spieler Teilnehmer anlegen, Code vergeben oder sperren. Gesperrte Spieler bleiben in bisherigen Wettbewerben. Ein direkt im Turnier angelegter Spieler erhält erst über die Spielerverwaltung einen Zugang. Codes werden an den Admin-Code gebunden, außer wenn ACCOUNTS_ADMIN_SECRET vorab als separates stabiles Secret gesetzt wurde. Ein Wechsel dieses Schlüssels erfordert die Neuvergabe der in der App erstellten Codes. Der ursprüngliche Admin bleibt über Cloudflare verwaltet. Kein integrierter Brute-Force-Schutz. Lange zufällige Codes verwenden.
 
 Die Boardnummern sind zyklische Vorschläge. Finale und Vorrunde können unterschiedliche Gewinnlegzahlen haben. Best of 5 entspricht First to 3. In der lokalen Demo gibt es keine Zugänge oder Bildanalyse. Zusätzlicher Test mit Node 24 über node verify.js.
+
+## Liga und Turniersystem
+
+1–12 Durchgänge pro Paar, wechselndes Heimrecht. Unter Ligaregeln ändern lassen sich die Punkte und Durchgänge auch später anpassen. Remis bei drei Gewinnlegs ergibt 2:2, maximal vier Legs. Im K.-o. wird immer bis zum Sieg gespielt.
+
+Gruppen mit 2, 4 oder 8 Gruppen und 1, 2 oder 4 Qualifikanten je Gruppe. Freilose zählen als spielfrei. Doppel-K.-o. startet nach den Gruppen für alle Qualifizierten bei null Niederlagen. Die zweite Niederlage beendet den Wettbewerb. Ein Sieg aus der Verliererrunde im Grand Final löst das Entscheidungsfinale aus. Im einfachen K.-o. optionales Bronzespiel. Tests über node formats.js.

@@ -21,37 +21,35 @@ export function apply(db,q,user){
  if(q.action==='rename'){check(typeof q.name==='string'&&q.name.trim()&&q.name.length<=90);c.name=q.name}
  if(['duplicate','reset'].includes(q.action)){
  let copy=structuredClone(c);copy.archived=false
- copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
+ if(copy.version===3){copy.m=[];schedule(copy);advance(copy)}else copy.m=copy.m.filter(m=>m.g!=='KO'||(copy.mode==='K.o.'&&m.r===1))
  for(let m of copy.m){delete m.result;delete m.pending;delete m.by}
  if(q.action==='reset')db[q.id]=copy
  else{copy.name+=' · Kopie';db.push(copy)}
  }
  return
  }
+ if(q.action==='rules'){
+ const c=db[q.id]
+ check(admin&&c&&!c.archived&&isLeague(c))
+ const next={...c,mode:'Liga',m:[]}
+ rules(next,q)
+ schedule(next)
+ for(const x of c.m.filter(x=>x.result||x.pending)){
+ const y=next.m.find(y=>y.r===x.r&&y.p.every((name,i)=>name===x.p[i]))
+ if(!y)throw Error('Diese Verkürzung würde Ergebnisse entfernen.')
+ const [a,b]=x.result||x.pending
+ if(!validScore(next,y,a.legs,b.legs))throw Error('Diese Regel widerspricht einem vorhandenen Ergebnis.')
+ Object.assign(y,x)
+ }
+ db[q.id]=next;return
+ }
  if(q.action==='new'){
  const {name,players,mode,game,target,approval}=q
- check(admin&&typeof name==='string'&&name.trim()&&name.length<=90&&Array.isArray(players)&&players.length>=2&&players.length<=64&&new Set(players.map(x=>x.toLowerCase())).size===players.length&&players.every(x=>typeof x==='string'&&x.trim()&&x.length<=40&&x!=='@')&&['Liga','Hin & Rück','K.o.','Gruppen + K.o.'].includes(mode)&&typeof game==='string'&&game.length<=60&&Number.isInteger(target)&&target>=1&&target<=30)
+ check(admin&&typeof name==='string'&&name.trim()&&name.length<=90&&Array.isArray(players)&&players.length>=2&&players.length<=64&&new Set(players.map(x=>x.toLowerCase())).size===players.length&&players.every(x=>typeof x==='string'&&x.trim()&&x.length<=40&&x!=='@')&&['Liga','Hin & Rück','K.o.','Gruppen + K.o.','Doppel-K.o.','Gruppen + Doppel-K.o.'].includes(mode)&&typeof game==='string'&&game.length<=60&&Number.isInteger(target)&&target>=1&&target<=30)
  let c={name,players,mode,game,target,approval:!!approval,m:[],final:q.final||target,win:q.win??3,loss:q.loss??0,boards:q.boards||1,season:String(q.season||'').slice(0,40)}
  check([c.final,c.win,c.loss,c.boards].every(x=>Number.isInteger(x)&&x>=0&&x<=30)&&c.final>0&&c.win>c.loss&&c.boards>0)
- function league(list,g){
- let a=list.slice();if(a.length%2)a.push(null)
- for(let r=1;r<a.length;r++){
- for(let j=0;j<a.length/2;j++){
- let x=a[j],y=a[a.length-1-j]
- if(x&&y)c.m.push({p:r%2?[x,y]:[y,x],g,r})
- }
- a.splice(1,0,a.pop())
- }}
- if(mode==='K.o.'){
- check(Number.isInteger(Math.log2(players.length)))
- for(let i=0;i<players.length;i+=2)c.m.push({p:players.slice(i,i+2),g:'KO',r:1})
- }else if(mode==='Gruppen + K.o.'){
- check(players.length>=4)
- league(players.filter((_,i)=>!(i%2)),'A');league(players.filter((_,i)=>i%2),'B')
- }else{
- league(players,'Liga')
- if(mode==='Hin & Rück')c.m.push(...c.m.map(x=>({...x,p:[...x.p].reverse(),r:x.r+players.length-1+players.length%2})))
- }
+ rules(c,q)
+ schedule(c);advance(c)
  db.push(c);return
  }
  const c=db[q.id],m=c.m[q.i]
@@ -73,10 +71,11 @@ export function apply(db,q,user){
  check(short.length<=legs&&fin.length<=legs)
  return {legs,avg,darts,hits,tries,short,scores,fin}
  })
- check(Math.max(...d.map(x=>x.legs))===goal&&d[0].legs!==d[1].legs)
+ if(!validScore(c,m,d[0].legs,d[1].legs))throw Error('Ergebnis passt nicht zum Legmodus.')
  if(c.approval&&!admin){m.pending=d;m.by=user;return}
  m.result=d;delete m.pending
  }
+ if(c.version===3){advance(c);return}
  const later=c.m.filter(x=>x.g==='KO'&&(m.g!=='KO'||x.r>m.r))
  if(later.some(x=>x.result||x.pending))throw Error('Folgerunde bereits begonnen. Änderung gesperrt.')
  c.m=c.m.filter(x=>!later.includes(x))
@@ -95,20 +94,129 @@ export function apply(db,q,user){
 export function rank(c,g){
  const ms=c.m.filter(m=>!g||m.g===g)
  return c.players.filter(name=>ms.some(m=>m.p.includes(name))).map(name=>{
- let s={name,n:0,w:0,a:0,b:0,sum:0,d:0,h:0,t:0,short:[],scores:[],fin:[]}
+ let s={name,n:0,w:0,u:0,pts:0,a:0,b:0,sum:0,d:0,h:0,t:0,short:[],scores:[],fin:[]}
  for(let m of ms){
  let i=m.p.indexOf(name)
  if(i<0||!m.result)continue
  let x=m.result[i],y=m.result[1-i]
- s.n++;s.w+=+(x.legs>y.legs);s.a+=x.legs;s.b+=y.legs
+ s.n++;s.u+=+(x.legs===y.legs);s.pts+=x.legs===y.legs?(c.draw??1):x.legs>y.legs?(c.win??3):(c.loss??0);s.w+=+(x.legs>y.legs);s.a+=x.legs;s.b+=y.legs
  if(x.avg!==null){s.sum+=x.avg*x.darts;s.d+=x.darts}
  s.h+=x.hits;s.t+=x.tries
  for(let k of ['short','scores','fin'])s[k].push(...x[k])
  }
  return s
- }).sort((a,b)=>b.w-a.w||(b.a-b.b)-(a.a-a.b)||b.a-a.a||c.players.indexOf(a.name)-c.players.indexOf(b.name))
+ }).sort((a,b)=>b.pts-a.pts||(b.a-b.b)-(a.a-a.b)||b.a-a.a||c.players.indexOf(a.name)-c.players.indexOf(b.name))
 }
 
+export function isLeague(c){return ['Liga','Hin & Rück'].includes(c.mode)}
+export function drawAt(c){return c.draws?c.target-1:0}
 export function targetFor(c,m){
+ if(m.stage)return m.goal
  return m.g==='KO'&&c.m.filter(x=>x.g==='KO'&&x.r===m.r).length===1?c.final||c.target:c.target
+}
+function schedule(c){
+ const groups=c.mode.startsWith('Gruppen')
+ if(!groups&&!isLeague(c))return
+ const count=groups?c.groups:1
+ for(let j=0;j<count;j++){
+ let a=c.players.filter((_,i)=>i%count===j)
+ if(a.length%2)a.push(null)
+ for(let pass=0;pass<c.rounds;pass++){
+ for(let r=1;r<a.length;r++){
+ for(let k=0;k<a.length/2;k++){
+ const x=a[k],y=a[a.length-1-k]
+ if(x&&y)c.m.push({p:(r+pass)%2?[x,y]:[y,x],g:groups?String.fromCharCode(65+j):'Liga',r:r+pass*(a.length-1)})
+ }
+ a.splice(1,0,a.pop())
+ }
+ }
+ }
+}
+function advance(c){
+ if(isLeague(c))return
+ const old=c.m.filter(m=>m.g==='KO'), base=c.m.filter(m=>m.g!=='KO')
+ if(base.some(m=>!m.result))return
+ const double=c.mode.includes('Doppel'),next=[]
+ let entrants=c.players
+ if(base.length){
+ const tables=Array.from({length:c.groups},(_,i)=>rank(c,String.fromCharCode(65+i)).map(x=>x.name))
+ entrants=[]
+ for(let k=0;k<c.qualify;k+=2)for(let j=0;j<c.groups;j++){
+ entrants.push(tables[j][k])
+ if(c.qualify>1)entrants.push(tables[(j+1)%c.groups][k+1])
+ }
+ }
+ let size=2**Math.ceil(Math.log2(entrants.length)),upper=entrants.slice(),lower=[],round=0,lr=0
+ for(let i=0;i<size-entrants.length;i++)upper.splice(2*i+1,0,null)
+ function play(list,stage,r,goal){
+ const winners=[],losers=[]
+ let ready=true
+ for(let i=0;i<list.length;i+=2){
+ const p=list.slice(i,i+2)
+ if(!p[0]||!p[1]){winners.push(p[0]||p[1]||null);losers.push(null);continue}
+ const key=stage+'-'+r+'-'+i
+ const match=old.find(x=>x.key===key&&x.p.every((n,j)=>n===p[j]))||{p,key,stage,r,g:'KO',goal}
+ next.push(match)
+ if(!match.result){ready=false;continue}
+ const w=+(match.result[0].legs<match.result[1].legs)
+ winners.push(p[w]);losers.push(p[1-w])
+ }
+ return {winners,losers,ready}
+ }
+ function build(){
+ while(upper.length>1){
+ const n=upper.length
+ const stage=double?'Gewinnerrunde':n===2?'Finale':n===4?'Halbfinale':n===8?'Viertelfinale':'K.-o.-Runde'
+ const a=play(upper,stage,++round,!double&&n===2?c.final:n===4?c.semi:c.target)
+ if(!a.ready)return
+ upper=a.winners
+ if(!double){
+ if(n===4&&c.third)play(a.losers,'Platz 3',round+1,c.bronze)
+ continue
+ }
+ if(round===1)lower=a.losers
+ else{
+ const drop=a.losers.reverse()
+ const b=play(lower.flatMap((x,i)=>[x,drop[i]]),'Verliererrunde',++lr,c.lower)
+ if(!b.ready)return
+ lower=b.winners
+ }
+ if(lower.length>1){
+ const b=play(lower,'Verliererrunde',++lr,c.lower)
+ if(!b.ready)return
+ lower=b.winners
+ }
+ }
+ if(double){
+ const a=play([upper[0],lower[0]],'Grand Final',1,c.final)
+ if(a.ready&&a.winners[0]===lower[0])play([upper[0],lower[0]],'Entscheidungsfinale',2,c.final)
+ }
+ }
+ build()
+ if(old.some(x=>(x.pending||x.result)&&!next.includes(x)))throw Error('Korrektur würde ein bereits gespieltes oder eingereichtes Folgespiel ändern.')
+ c.m=base.concat(next)
+}
+
+function validScore(c,m,a,b){
+ const goal=targetFor(c,m)
+ if(m.g!=='KO'&&c.draws)return (a===goal-1&&b===a)||(Math.max(a,b)===goal&&Math.min(a,b)<goal-1)
+ return Math.max(a,b)===goal&&a!==b
+}
+function rules(c,q){
+ c.version=3
+ const groups=c.mode.startsWith('Gruppen')
+ c.rounds=isLeague(c)||groups?q.rounds??(c.mode==='Hin & Rück'?2:1):1
+ c.groups=groups?q.groups??2:1
+ c.qualify=groups?q.qualify??2:1
+ c.draws=!!q.draws&&(groups||isLeague(c))
+ c.third=!!q.third&&!c.mode.includes('Doppel')&&!isLeague(c)
+ for(const k of ['win','draw','loss','semi','lower','bronze']){
+ c[k]=q[k]??({win:3,draw:1,loss:0}[k]??c.target)
+ if(!Number.isInteger(c[k])||c[k]>30||c[k]<(['draw','loss'].includes(k)?0:1))throw Error('Punkte oder Gewinnlegs prüfen.')
+ }
+ if(!Number.isInteger(c.rounds)||c.rounds<1||c.rounds>12)throw Error('1 bis 12 Durchgänge möglich.')
+ if(c.draws&&c.target<2)throw Error('Remis benötigt mindestens zwei Gewinnlegs.')
+ if(c.win<=c.loss)throw Error('Sieg muss mehr als Niederlage zählen.')
+ if(groups&&(![2,4,8].includes(c.groups)||![1,2,4].includes(c.qualify)||c.players.length<c.groups*Math.max(2,c.qualify)))throw Error('Zu wenige Teilnehmer für diese Gruppen oder Qualifikationsplätze.')
+ if(c.third&&(groups?c.groups*c.qualify:c.players.length)<4)throw Error('Platz 3 benötigt mindestens vier Teilnehmer im K.-o.-Feld.')
 }
